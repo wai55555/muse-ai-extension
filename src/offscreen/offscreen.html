@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>muse.ai notification audio</title>
+</head>
+<body>
+  <!--
+    Offscreen document（REQ-1.1 / REQ-6.1 / REQ-6.9）。
+    用途は AUDIO_PLAYBACK のみ（兼用しない）。プリセットは WebAudio の実行時合成で
+    同梱音源ファイルを持たない（U-10 の叩き台）。カスタム音声は IndexedDB の Blob を
+    createObjectURL で再生する（REQ-6.8）。
+  -->
+  <script src="../shared/namespace.js"></script>
+  <script src="../shared/constants.js"></script>
+  <script src="../shared/config.js"></script>
+  <script src="../shared/audio-store.js"></script>
+  <script src="offscreen.js"></script>
+</body>
+</html>

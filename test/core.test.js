@@ -1,0 +1,963 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSandbox, createFakeChrome, BG_FILES } = require('./harness');
+
+const CONV = 'conv-alpha-123';
+
+function merge(target, source) {
+  for (const key of Object.keys(source)) {
+    const value = source[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      target[key] = merge(target[key] && typeof target[key] === 'object' ? target[key] : {}, value);
+    } else {
+      target[key] = value;
+    }
+  }
+  return target;
+}
+
+const INIT_OK = {
+  ok: true,
+  route: 'rpc',
+  targetKeyHash: 'abc12345',
+  subscribed: ['approvals.snapshot', 'task.status'],
+  connectionState: 'connected'
+};
+const TASKS_MISSING = { ok: false, code: 'task-request-missing', tried: ['egress.tasks'] };
+
+function approvals(pending) {
+  return {
+    ok: true,
+    route: 'rpc',
+    targetKeyHash: 'abc12345',
+    pending: pending.map((item) => ({
+      id: item.id,
+      type: item.type || 'network',
+      expiresAt: null,
+      sessionId: item.sessionId || null
+    })),
+    pendingCount: pending.length,
+    doubleListed: false,
+    responseKeys: ['pending_approvals'],
+    lists: ['pending_approvals']
+  };
+}
+
+function setup(options) {
+  const opts = options || {};
+  const clock = { value: 1_000_000 };
+  const tabSnapshots = opts.tabSnapshots || {};
+  const tabMessages = [];
+  const notificationCreates = [];
+  const audioCalls = [];
+
+  const fake = createFakeChrome({
+    tabs: opts.tabs || [
+      { id: 1, url: 'https://muse.ai/c/' + CONV, active: true, windowId: 1, lastAccessed: 100 }
+    ],
+    windows: opts.windows || [{ id: 1, focused: true, state: 'normal' }],
+    local: opts.local,
+    session: opts.session,
+    scriptResults: opts.scriptResults || [],
+    offscreenFails: opts.offscreenFails,
+    onTabMessage: (tabId, message) => {
+      tabMessages.push({ tabId, message });
+      if (opts.tabMessage) return opts.tabMessage(tabId, message);
+      if (message.type === 'ping') {
+        if (opts.pingFails) return null;
+        const snapshot = tabSnapshots[tabId];
+        return snapshot ? { ok: true, snapshot } : null;
+      }
+      if (message.type === 'probe-visibility') {
+        return { ok: true, visibility: opts.visibility || { visible: true, hasFocus: true } };
+      }
+      if (message.type === 'sidebar-states') return { ok: true };
+      if (message.type === 'apply-visual') return { ok: true };
+      if (message.type === 'ping-health') return { ok: true };
+      return { ok: true };
+    }
+  });
+
+  const originalCreate = fake.chrome.notifications.create;
+  fake.chrome.notifications.create = (id, notificationOptions, callback) => {
+    notificationCreates.push({ id, options: notificationOptions });
+    return originalCreate(id, notificationOptions, callback);
+  };
+
+  const sandbox = createSandbox({ files: BG_FILES, chrome: fake.chrome, lang: 'ja' });
+  const config = merge(sandbox.Muse.config, opts.config || {});
+  const core = sandbox.Muse.core.createRuntime({
+    chrome: fake.chrome,
+    config,
+    now: () => clock.value,
+    lang: 'ja',
+    audio: {
+      async play(job) {
+        audioCalls.push(job);
+        return { ok: true, reason: 'ok', at: clock.value, soundId: job.soundId, kind: job.kind };
+      }
+    }
+  });
+
+  return {
+    Muse: sandbox.Muse,
+    core,
+    fake,
+    config,
+    clock,
+    tabMessages,
+    tabSnapshots,
+    notificationCreates,
+    audioCalls,
+    sendSnapshot: (snapshot, tabId) => core.handleMessage(snapshot, { tab: { id: tabId || 1, url: 'https://muse.ai/' } }),
+    async scan(reason) {
+      await core.scan(reason || 'test');
+    }
+  };
+}
+
+function snapshot(overrides) {
+  return Object.assign({
+    type: 'dom-snapshot',
+    at: 1_000_000,
+    conversationId: CONV,
+    hasLog: true,
+    hasComposer: true,
+    anchorCount: 1,
+    stopActive: 0,
+    ariaBusy: false,
+    messages: {
+      count: 2,
+      lastAssistantId: 'm1',
+      lastAssistantLength: 10,
+      lastAssistantHash: 'h1',
+      lastRole: 'assistant',
+      textStableMs: 3000
+    },
+    userStopSeq: 0,
+    runArmed: false,
+    runStartedAt: null,
+    approvalsDom: [],
+    failure: null,
+    media: { anchored: true, candidates: 0, readyAll: false, stableMs: 0, ambiguous: null },
+    backgroundPill: { present: false, busy: false, hash: null },
+    deadShell: false,
+    visibility: { hidden: false, hasFocus: false, visible: false },
+    rows: [],
+    learnedNames: 0,
+    healthCode: 'ok'
+  }, overrides);
+}
+
+test('detects approvals, notifies immediately, and clears on resolution (REQ-3.1 / REQ-2.19 / REQ-5.10)', async () => {
+  const ctx = setup({
+    scriptResults: [
+      INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING,
+      INIT_OK, approvals([]), TASKS_MISSING
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 1, '承認は集約せず即時に通知する');
+  const created = ctx.notificationCreates[0];
+  assert.equal(created.id, 'muse:1:approval:ap-1');
+  assert.ok(created.options.title.indexOf('承認') !== -1);
+  assert.equal(created.options.requireInteraction, false, 'U-15 の叩き台: requireInteraction は使わない');
+  assert.equal(ctx.audioCalls.length, 1);
+  assert.ok(ctx.core.memory.notificationMap['muse:1:approval:ap-1']);
+
+  await ctx.scan();
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 0, 'pending から消えたら通知も消す');
+  assert.equal(ctx.notificationCreates.length, 1, '追加の通知は出さない');
+});
+
+test('drives notification, unread, badge, and visual flags on reply completion (REQ-3.7 / REQ-7.1 / REQ-7.6)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, runStartedAt: ctx.clock.value, ariaBusy: true }));
+  ctx.clock.value += 6000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true, messages: {
+    count: 3, lastAssistantId: 'm2', lastAssistantLength: 42, lastAssistantHash: 'h2', lastRole: 'assistant', textStableMs: 3000
+  } }));
+
+  assert.equal(ctx.notificationCreates.length, 1);
+  const created = ctx.notificationCreates[0];
+  assert.equal(created.id, 'muse:1:reply:m2');
+  assert.equal(created.options.title, '返信が完了しました');
+  assert.equal(created.options.priority, 1);
+  assert.equal(created.options.silent, true, '音は offscreen が鳴らす');
+  assert.equal(ctx.audioCalls.length, 1);
+  assert.ok(ctx.core.memory.journal.sessions[CONV].unread);
+  assert.equal(ctx.core.memory.journal.sessions[CONV].run, null);
+  const badgeText = ctx.fake.created.badges[ctx.fake.created.badges.length - 1];
+  assert.equal(badgeText, '1');
+  assert.ok(ctx.tabMessages.some((entry) => entry.message.type === 'apply-visual' && entry.message.on === true));
+  assert.ok(ctx.fake.created['clear:' + created.id]);
+});
+
+test('suppresses sound and balloon below the threshold while unread, badge, and visuals continue (REQ-2.6)', async () => {
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    local: {
+      settings: (() => {
+        const sandbox = createSandbox({});
+        const settings = sandbox.Muse.settings.defaults();
+        settings.types.reply.minDurationMs = 60000;
+        return settings;
+      })()
+    }
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, runStartedAt: ctx.clock.value, ariaBusy: true }));
+  ctx.clock.value += 6000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true }));
+
+  assert.equal(ctx.notificationCreates.length, 0, '音もバルーンも出さない');
+  assert.equal(ctx.audioCalls.length, 0);
+  assert.ok(ctx.core.memory.journal.sessions[CONV].unread, '未読は通常どおり');
+  assert.equal(ctx.core.memory.suppressLog[0].reason, 'below-threshold');
+  assert.ok(ctx.tabMessages.some((entry) => entry.message.type === 'apply-visual' && entry.message.on === true));
+  assert.equal(ctx.fake.created.badges[ctx.fake.created.badges.length - 1], '1');
+});
+
+test('mutes only sound and balloon, then notifies pending approvals on unmute (REQ-5.17 / REQ-2.24)', async () => {
+  const sandbox = createSandbox({});
+  const muteSettings = sandbox.Muse.settings.defaults();
+  muteSettings.global.mute = { all: true, until: null };
+  const ctx = setup({
+    local: { settings: muteSettings },
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-7' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 0);
+  assert.equal(ctx.audioCalls.length, 0);
+  assert.ok(ctx.core.memory.suppressLog.some((entry) => entry.reason === 'muted'));
+  assert.ok(ctx.core.memory.suppressedApprovals['ap-7']);
+
+  await ctx.core.setMute('all-off');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ctx.notificationCreates.length, 1, '解除時に未通知の承認を通知する');
+  assert.ok(ctx.notificationCreates[0].id.indexOf('approval-unmuted') !== -1);
+  assert.equal(ctx.core.memory.journal.sessions.__approvals__.pendingApprovals.length, 1);
+});
+
+test('applies foreground suppression to sound independently (REQ-5.14 / REQ-5.15)', async () => {
+  const sandbox = createSandbox({});
+  const settings = sandbox.Muse.settings.defaults();
+  settings.types.reply.foregroundSound = false;
+  settings.types.reply.foregroundBalloon = true;
+  const ctx = setup({
+    local: { settings },
+    config: { notification: { aggregateWindowMs: 0 } }
+  });
+  ctx.tabSnapshots[1] = snapshot({ visibility: { hidden: false, hasFocus: true, visible: true } });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, runStartedAt: ctx.clock.value, ariaBusy: true, visibility: { hidden: false, hasFocus: true, visible: true } }));
+  ctx.clock.value += 6000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true, visibility: { hidden: false, hasFocus: true, visible: true } }));
+
+  assert.equal(ctx.audioCalls.length, 0, '前面表示のため音は出さない');
+  assert.equal(ctx.notificationCreates.length, 1, 'バルーンは設定どおり出す');
+  assert.ok(ctx.core.memory.suppressLog.some((entry) => entry.reason === 'foreground-sound'));
+  assert.equal(ctx.core.memory.journal.sessions[CONV].unread, false, '見ているセッションは未読にしない');
+});
+
+test('aggregates completions in the window into one notification with a count (REQ-2.18 / U-5)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 60000 } } });
+  await ctx.core.init();
+  await ctx.core.dispatchNotify({
+    type: 'notify', kind: 'reply', at: 1000, conversationId: 'c1', dedupeKey: 'reply:c1:m1', eventId: 'm1', thresholdMet: true
+  }, { tabId: 1 });
+  await ctx.core.dispatchNotify({
+    type: 'notify', kind: 'reply', at: 1200, conversationId: 'c2', dedupeKey: 'reply:c2:m2', eventId: 'm2', thresholdMet: true
+  }, { tabId: 1 });
+  assert.equal(ctx.notificationCreates.length, 0, 'ウィンドウ中は出さない');
+  await ctx.core.flushAggregations();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.ok(ctx.notificationCreates[0].options.title.indexOf('2') !== -1);
+  assert.equal(ctx.audioCalls.length, 1, '音は集約で 1 回だけ');
+});
+
+test('notification clicks focus the tab without reloading (REQ-5.5 / REQ-0.8)', async () => {
+  const ctx = setup({
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-3' }]), TASKS_MISSING],
+    tabs: [
+      { id: 1, url: 'https://muse.ai/c/' + CONV, active: false, windowId: 1, lastAccessed: 10 },
+      { id: 2, url: 'https://muse.ai/c/other-999', active: true, windowId: 1, lastAccessed: 20 }
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  ctx.tabSnapshots[2] = snapshot({ conversationId: 'other-999' });
+  await ctx.scan();
+  const id = ctx.notificationCreates[0].id;
+
+  const result = await ctx.core.onNotificationClicked(id);
+  assert.equal(result.navigated, true);
+  assert.equal(ctx.fake.created.lastWindowUpdate.patch.focused, true);
+  assert.equal(id.indexOf('muse:2:approval:'), 0);
+  assert.equal(ctx.fake.tabs.find((tab) => tab.id === 2).active, true);
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 0, 'クリック後に通知を消す');
+  assert.equal(typeof ctx.fake.chrome.tabs.reload, 'undefined', 'リロード API を呼ばない');
+});
+
+test('surfaces undetectable tabs with a badge "!" (REQ-3.19 / REQ-3.21)', async () => {
+  const ctx = setup({ pingFails: true });
+  for (let i = 0; i < 3; i += 1) await ctx.scan();
+  assert.equal(ctx.core.memory.healthByTab[1].code, 'tab-gone');
+  const badges = ctx.fake.created.badges;
+  assert.equal(badges[badges.length - 1], '!');
+  assert.ok(ctx.fake.created.titles[ctx.fake.created.titles.length - 1].indexOf('検出異常') !== -1);
+});
+
+test('records dead shells with a distinct code from missing selectors (REQ-3.20)', async () => {
+  const ctx = setup({});
+  ctx.tabSnapshots[1] = snapshot({ deadShell: true, hasLog: false, anchorCount: 0 });
+  await ctx.scan();
+  assert.equal(ctx.core.memory.healthByTab[1].code, 'dead-shell');
+  assert.equal(ctx.fake.created.badges[ctx.fake.created.badges.length - 1], '!');
+});
+
+test('uses the DOM fallback for approvals only while RPC is unavailable (REQ-3.3)', async () => {
+  const ctx = setup({
+    scriptResults: [
+      { ok: false, code: 'provider-missing' },
+      { ok: false, code: 'provider-missing' },
+      { ok: false, code: 'provider-missing' }
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({ approvalsDom: [{ id: 'dom:card:abc', surface: 'card', type: 'network', hint: 'deny-pair' }] });
+  await ctx.scan();
+  assert.equal(ctx.core.memory.rpcState[1].route, 'dom');
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.ok(ctx.notificationCreates[0].id.indexOf('approval:dom_card_abc') !== -1 || ctx.notificationCreates[0].id.indexOf('dom') !== -1);
+  assert.equal(ctx.core.memory.journal.sessions[CONV].pendingApprovals.length, 1);
+
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 1);
+});
+
+test('dedupe survives a service-worker restart (REQ-1.7 / REQ-2.17)', async () => {
+  const scriptResults = [
+    INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING,
+    INIT_OK, approvals([]), TASKS_MISSING,
+    INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING
+  ];
+  const ctx = setup({ scriptResults });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 1);
+
+  await ctx.scan();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  const sandbox = createSandbox({ files: BG_FILES, chrome: ctx.fake.chrome, lang: 'ja' });
+  const runtime2 = sandbox.Muse.core.createRuntime({
+    chrome: ctx.fake.chrome,
+    config: ctx.config,
+    now: () => ctx.clock.value,
+    lang: 'ja',
+    audio: {
+      async play(job) {
+        ctx.audioCalls.push(job);
+        return { ok: true, reason: 'ok', at: ctx.clock.value, soundId: job.soundId, kind: job.kind };
+      }
+    }
+  });
+  await runtime2.init();
+  await runtime2.scan('restart');
+  assert.equal(ctx.notificationCreates.length, 1, '再起動後も同じ承認で再通知しない');
+  assert.ok(Object.keys(runtime2.memory.journal.seen).some((key) => key === 'approval:ap-1'));
+});
+
+test('masks diagnostics and excludes conversation names and content (REQ-8.9 / REQ-8.10)', async () => {
+  const ctx = setup({ scriptResults: [INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING] });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const diagnostics = ctx.core.buildDiagnostics();
+  const json = JSON.stringify(diagnostics);
+  assert.equal(json.includes(CONV), false, '会話 ID の実値は出さない');
+  assert.equal(json.includes('ap-1'), false, '承認 ID の実値は出さない');
+  assert.equal(json.includes('muse.ai/c/'), false);
+  assert.equal(diagnostics.counts.seenEvents >= 1, true);
+  assert.equal(typeof diagnostics.version, 'string');
+});
+
+test('runs RPC for a single leader tab per scan (REQ-1.6 / REQ-1.10)', async () => {
+  const ctx = setup({
+    tabs: [
+      { id: 1, url: 'https://muse.ai/c/one-111', active: false, windowId: 1, lastAccessed: 10 },
+      { id: 2, url: 'https://muse.ai/c/two-222', active: false, windowId: 1, lastAccessed: 20 }
+    ],
+    scriptResults: [
+      INIT_OK, approvals([]), TASKS_MISSING
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({ conversationId: 'one-111' });
+  ctx.tabSnapshots[2] = snapshot({ conversationId: 'two-222' });
+  await ctx.scan();
+  assert.equal(ctx.fake.created.injected.length, 3);
+  assert.equal(ctx.fake.created.injected[0].target.tabId, 1);
+});
+
+test('confirms failures after persistence and maps reason codes to copy (REQ-2.12 / REQ-2.10)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, stopActive: 1, runArmed: true, runStartedAt: 1_000_000, failure: { code: 'quota', surface: 'error-notice' } }));
+  ctx.clock.value = 1_000_500;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, failure: { code: 'quota', surface: 'error-notice' } }));
+  assert.equal(ctx.notificationCreates.length, 0, '持続時間未満では確定しない');
+
+  ctx.clock.value = 1_002_000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, failure: { code: 'quota', surface: 'error-notice' } }));
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.ok(ctx.notificationCreates[0].id.indexOf(':failure:') !== -1);
+  assert.ok(ctx.notificationCreates[0].options.title.indexOf('制限到達') !== -1);
+  assert.equal(ctx.core.memory.journal.sessions[CONV].unread, false, '失敗は未読にしない');
+  assert.equal(ctx.core.memory.journal.sessions[CONV].failure.code, 'quota');
+
+  ctx.clock.value = 1_003_000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true, failure: null, messages: {
+    count: 4, lastAssistantId: 'm9', lastAssistantLength: 20, lastAssistantHash: 'h9', lastRole: 'assistant', textStableMs: 3000
+  } }));
+  assert.equal(ctx.core.memory.journal.sessions[CONV].failure, null);
+});
+
+test('treats status-pill background work as the background kind (REQ-3.11 / P-1)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, stopActive: 0, backgroundPill: { present: true, busy: true, hash: 'p1' } }));
+  assert.equal(ctx.core.memory.journal.sessions[CONV].run.kinds[0], 'background');
+
+  ctx.clock.value = 1_007_000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, backgroundPill: { present: false, busy: false, hash: null } }));
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.equal(ctx.notificationCreates[0].options.title, '背景作業が完了しました');
+  assert.ok(ctx.notificationCreates[0].id.indexOf(':background:') !== -1);
+});
+
+test('records generations above the busy limit as stalled without a completion (REQ-2.8 / U-9)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, stopActive: 1, runArmed: true, runStartedAt: 1_000_000 }));
+  ctx.clock.value = 1_000_000 + 31 * 60 * 1000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true }));
+  const failure = ctx.notificationCreates.find((entry) => entry.id.indexOf(':failure:') !== -1);
+  assert.ok(failure, '失敗系（stalled）で通知する');
+  assert.ok(failure.options.title.indexOf('停滞') !== -1);
+  assert.equal(ctx.notificationCreates.filter((entry) => entry.id.indexOf(':reply:') !== -1).length, 0);
+});
+
+test('auto-clears timed mutes and restores state from storage (REQ-1.13 / REQ-6.11)', async () => {
+  const sandbox = createSandbox({});
+  const settings = sandbox.Muse.settings.defaults();
+  settings.global.mute = { all: false, until: 999_000 };
+  const ctx = setup({ local: { settings } });
+  await ctx.core.init();
+  assert.equal(ctx.core.memory.settings.global.mute.until, 999_000);
+  await ctx.scan();
+  assert.equal(ctx.core.memory.settings.global.mute.until, null, '期限を過ぎたら解除する');
+  assert.equal(ctx.fake.created['mute-expiry'], undefined);
+
+  await ctx.core.setMute('temp', 15);
+  const alarm = ctx.fake.created['mute-expiry'];
+  assert.ok(alarm, '解除時刻に alarm を仕掛ける');
+  assert.ok(alarm.when > ctx.clock.value);
+});
+
+test('toggles a 15-minute mute from the keyboard command (U-18)', async () => {
+  const ctx = setup({});
+  await ctx.core.init();
+  await ctx.core.handleCommand('toggle-mute');
+  assert.equal(ctx.core.memory.settings.global.mute.all, false);
+  assert.ok(ctx.core.memory.settings.global.mute.until > ctx.clock.value);
+  await ctx.core.handleCommand('toggle-mute');
+  assert.equal(ctx.core.memory.settings.global.mute.until, null);
+});
+
+test('clears completion notifications through the auto-clear alarm (REQ-5.9 / U-4)', async () => {
+  const ctx = setup({
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-2' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const id = ctx.notificationCreates[0].id;
+  assert.ok(ctx.fake.created.notifications[id]);
+  await ctx.core.handleAlarm({ name: 'clear:' + id });
+  assert.equal(ctx.fake.created.notifications[id], undefined);
+});
+
+test('cleans health, pending, and attribution when a tab closes (REQ-3.19 / REQ-7.3)', async () => {
+  const ctx = setup({ scriptResults: [INIT_OK, approvals([{ id: 'ap-4' }]), TASKS_MISSING] });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.ok(ctx.core.memory.healthByTab[1] === undefined);
+  await ctx.core.handleTabRemoved(1);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.core.memory.pendingByTab)), {});
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.core.memory.attribution)), {});
+});
+
+test('test fires play sound and balloon even while muted (REQ-8.5)', async () => {
+  const sandbox = createSandbox({});
+  const settings = sandbox.Muse.settings.defaults();
+  settings.global.mute = { all: true, until: null };
+  const ctx = setup({ local: { settings } });
+  await ctx.core.init();
+  const result = await ctx.core.runTest('approval');
+  assert.equal(result.ok, true);
+  assert.equal(result.muted, true);
+  assert.equal(result.balloonCreated, true);
+  assert.equal(result.soundOk, true);
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.ok(ctx.notificationCreates[0].id.indexOf(':test_') !== -1, 'テスト由来のイベント ID が埋め込まれる');
+});
+
+test('shows health, playback attempts, suppression reasons, and undetermined sessions (REQ-8.8 / REQ-8.11)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, stopActive: 1, runArmed: true, runStartedAt: 1_000_000, media: {
+    anchored: true, candidates: 2, readyAll: false, stableMs: 0, ambiguous: 'multiple-media'
+  } }));
+  const during = await ctx.core.getPopupState();
+  assert.equal(during.sessions[0].state, 'running');
+  assert.equal(during.undetermined.length, 1, '確定不能は popup に提示する');
+  assert.equal(during.undetermined[0].reason, 'multiple-media');
+
+  ctx.clock.value += 7000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true }));
+
+  const state = await ctx.core.getPopupState();
+  assert.equal(state.ok, true, 'popup は ok を見て表示可否を決める');
+  assert.equal(state.settings.types.reply.minDurationMs, 0, '既定はしきい値なし（通知オン）');
+  assert.equal(state.tabs.length, 1);
+  assert.equal(state.tabs[0].health, 'ok');
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].state, 'done-unread');
+  assert.ok(state.playback.length >= 1);
+  assert.ok(Array.isArray(state.suppressed));
+  assert.ok(state.diagnostics);
+  assert.equal(state.mute.active, false);
+  assert.equal(state.undetermined.length, 0, '完了が確定したら確定不能は解消する');
+});
+
+test('persists onboarding completion (REQ-8.7)', async () => {
+  const ctx = setup({});
+  await ctx.core.init();
+  const settings = await ctx.core.handleMessage({ type: 'onboarding-complete' }, {});
+  assert.equal(settings.ok, true);
+  assert.equal(settings.settings.global.onboarded, true);
+  assert.equal(typeof settings.settings.global.onboardedAt, 'number');
+});
+
+test('sets discard prevention only when P-12 is enabled, without reloading (REQ-1.12)', async () => {
+  const ctx = setup({ config: { driving: { preventDiscard: true } } });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const tab = ctx.fake.tabs.find((item) => item.id === 1);
+  assert.equal(tab.autoDiscardable, false);
+  assert.equal(typeof ctx.fake.chrome.tabs.reload, 'undefined');
+
+  const ctx2 = setup({});
+  ctx2.tabSnapshots[1] = snapshot({});
+  await ctx2.scan();
+  assert.equal(ctx2.fake.tabs[0].autoDiscardable, undefined);
+});
+
+test('skips a completion decision when controls are missing (REQ-2.4)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, stopActive: 1, runArmed: true, runStartedAt: 1_000_000, hasComposer: true }));
+  ctx.clock.value += 7000;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, hasComposer: false, runArmed: true }));
+  assert.equal(ctx.notificationCreates.length, 0, 'composer が無いときは鳴らさない');
+  assert.equal(ctx.core.memory.journal.sessions[CONV].run !== null, true, '判定は見送り、run は保持する');
+});
+
+test('records the load-time baseline from snapshot message ids (REQ-2.1)', async () => {
+  const ctx = setup({});
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, messages: {
+    count: 2, ids: ['m0', 'm1'], lastAssistantId: 'm1', lastAssistantLength: 10, lastAssistantHash: 'h1', lastRole: 'assistant', textStableMs: 5000
+  } }));
+  const session = ctx.core.memory.journal.sessions[CONV];
+  assert.deepEqual(Array.from(session.baseline.messageIds), ['m0', 'm1']);
+  assert.equal(session.baseline.at, 1_000_000);
+  assert.equal(ctx.notificationCreates.length, 0);
+});
+
+test('prefers the last active tab as the attribution tab (REQ-5.4)', async () => {
+  const ctx = setup({
+    tabs: [
+      { id: 1, url: 'https://muse.ai/c/' + CONV, active: true, windowId: 1, lastAccessed: 30 },
+      { id: 2, url: 'https://muse.ai/c/' + CONV, active: false, windowId: 1, lastAccessed: 10 }
+    ]
+  });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: 1_000_000, visibility: { hidden: false, hasFocus: true, visible: true } }), 1);
+  assert.equal(ctx.core.memory.attribution[CONV].tabId, 1);
+  await ctx.sendSnapshot(snapshot({ at: 1_000_100, visibility: { hidden: true, hasFocus: false, visible: false } }), 2);
+  assert.equal(ctx.core.memory.attribution[CONV].tabId, 1);
+  await ctx.sendSnapshot(snapshot({ at: 1_000_200, visibility: { hidden: false, hasFocus: true, visible: true } }), 2);
+  assert.equal(ctx.core.memory.attribution[CONV].tabId, 2);
+});
+
+test('drops RPC pending approvals and switches to the DOM route when RPC fails (REQ-3.3)', async () => {
+  const ctx = setup({
+    scriptResults: [
+      INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING,
+      { ok: false, code: 'provider-missing' }
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.equal(ctx.core.memory.journal.sessions.__approvals__.pendingApprovals.length, 1);
+
+  await ctx.scan();
+  assert.equal(ctx.core.memory.rpcState[1].route, 'dom');
+  assert.equal(ctx.core.memory.journal.sessions.__approvals__.pendingApprovals.length, 0);
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 0, 'RPC 由来の承認通知も解消する');
+
+  ctx.tabSnapshots[1] = snapshot({ approvalsDom: [{ id: 'dom:card:xyz', surface: 'card', type: 'network', hint: 'deny-pair' }] });
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 2);
+  assert.equal(ctx.core.memory.journal.sessions[CONV].pendingApprovals.length, 1);
+});
+
+test('does not rebroadcast identical sidebar states (cost control)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const before = ctx.tabMessages.filter((entry) => entry.message.type === 'sidebar-states').length;
+  await ctx.scan();
+  const after = ctx.tabMessages.filter((entry) => entry.message.type === 'sidebar-states').length;
+  assert.equal(after, before, '状態が変わらない限り再送しない');
+});
+
+test('throttles idle re-query cost (REQ-1.10 / P-13)', async () => {
+  const ctx = setup({
+    scriptResults: [
+      INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING,
+      approvals([{ id: 'ap-1' }]),
+      INIT_OK, approvals([{ id: 'ap-1' }]), { ok: true, tasks: [] }
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.fake.created.injected.length, 3, 'first scan runs init, approvals, and tasks');
+
+  await ctx.scan();
+  assert.equal(ctx.fake.created.injected.length, 4, 'second scan runs only the approvals re-query (init and tasks are throttled)');
+
+  ctx.clock.value += 11 * 60 * 1000;
+  await ctx.scan();
+  assert.equal(ctx.fake.created.injected.length, 7, 'refresh plus approvals and tasks');
+});
+
+test('never passes an unknown approval payload.type into notification copy (REQ-0.7)', async () => {
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-x', type: 'invite me to <script>' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const created = ctx.notificationCreates[0];
+  assert.ok(created);
+  assert.equal(created.options.message.indexOf('<script>'), -1);
+  assert.ok(created.options.message.indexOf('承認') !== -1);
+});
+
+test('persists attribution tabId in the journal (REQ-1.7)', async () => {
+  const ctx = setup({});
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const stored = ctx.fake.storage.local._data();
+  assert.ok(stored.sessionJournal);
+  assert.equal(stored.sessionJournal.attribution[CONV].tabId, 1);
+
+  const sandbox = createSandbox({ files: BG_FILES, chrome: ctx.fake.chrome, lang: 'ja' });
+  const runtime2 = sandbox.Muse.core.createRuntime({
+    chrome: ctx.fake.chrome,
+    config: ctx.config,
+    now: () => ctx.clock.value,
+    audio: { async play(job) { return { ok: true, reason: 'ok', at: 0, soundId: job.soundId, kind: job.kind }; } }
+  });
+  await runtime2.init();
+  assert.equal(runtime2.memory.attribution[CONV].tabId, 1);
+});
+
+test('notifies task completion only on a running-to-terminal transition (REQ-2.1 arming)', async () => {
+  const runningTask = { ok: true, request: 'egress.tasks', tasks: [{ id: 't1', status: 'running' }] };
+  const completedTask = { ok: true, request: 'egress.tasks', tasks: [{ id: 't1', status: 'completed' }] };
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [
+      INIT_OK, approvals([]), { ok: true, request: 'egress.tasks', tasks: [{ id: 't0', status: 'completed' }] },
+      approvals([]), completedTask,
+      approvals([]), runningTask,
+      approvals([]), completedTask
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 0, '最初から終端のタスクは履歴として通知しない');
+
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 0, '観測していない完了へは飛ばない');
+
+  await ctx.scan();
+  ctx.clock.value += 5000;
+  await ctx.scan();
+  const background = ctx.notificationCreates.filter((entry) => entry.id.indexOf(':background:') !== -1);
+  assert.equal(background.length, 1);
+});
+
+test('notifies approvals suppressed by mute on unmute, even across a restart (REQ-2.24 / U-18)', async () => {
+  const sandbox = createSandbox({});
+  const settings = sandbox.Muse.settings.defaults();
+  settings.global.mute = { all: true, until: null };
+  const ctx = setup({
+    local: { settings },
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-9' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.ok(ctx.core.memory.suppressedApprovals['ap-9']);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  const sandbox2 = createSandbox({ files: BG_FILES, chrome: ctx.fake.chrome, lang: 'ja' });
+  const runtime2 = sandbox2.Muse.core.createRuntime({
+    chrome: ctx.fake.chrome,
+    config: ctx.config,
+    now: () => ctx.clock.value,
+    audio: { async play(job) { return { ok: true, reason: 'ok', at: 1, soundId: job.soundId, kind: job.kind }; } }
+  });
+  await runtime2.init();
+  assert.ok(runtime2.memory.suppressedApprovals['ap-9'], '未通知の承認を復元する');
+  await runtime2.setMute('all-off');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ctx.notificationCreates.length, 1);
+});
+
+test('attributes approvals to a known conversation when session_id matches (REQ-2.14)', async () => {
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [
+      INIT_OK, approvals([{ id: 'ap-a', sessionId: CONV }, { id: 'ap-b', sessionId: 'unknown-conv' }]), TASKS_MISSING
+    ]
+  });
+  await ctx.core.init();
+  const base = snapshot({ at: 1_000_000, messages: {
+    count: 1, ids: ['m0'], lastAssistantId: 'm0', lastAssistantLength: 3, lastAssistantHash: 'h', lastRole: 'assistant', textStableMs: 1
+  } });
+  ctx.tabSnapshots[1] = base;
+  await ctx.sendSnapshot(base);
+  await ctx.scan();
+
+  const known = ctx.core.memory.journal.sessions[CONV];
+  assert.equal(known.pendingApprovals.length, 1);
+  assert.equal(known.pendingApprovals[0].id, 'ap-a');
+  assert.equal(ctx.Muse.stateMachine.displayState(known), 'waiting', 'サイドバーは承認待ちになる');
+
+  const pseudo = ctx.core.memory.journal.sessions.__approvals__;
+  assert.equal(pseudo.pendingApprovals.length, 1);
+  assert.equal(pseudo.pendingApprovals[0].id, 'ap-b', '未知の session_id は誤帰属させない');
+  assert.equal(ctx.notificationCreates.length, 2);
+});
+
+test('drops volatile per-tab state on reload (REQ-7.3 / REQ-1.9)', async () => {
+  const ctx = setup({
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-1' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.core.memory.rpcState[1].route, 'rpc');
+  assert.ok(ctx.core.memory.tabSnapshots[1]);
+
+  await ctx.core.handleTabUpdated(1, { status: 'loading' });
+  assert.equal(ctx.core.memory.rpcState[1], undefined, 'RPC 経路は作り直す');
+  assert.equal(ctx.core.memory.tabSnapshots[1], undefined);
+  assert.equal(ctx.core.memory.pendingByTab[1], undefined);
+  assert.equal(ctx.core.memory.journal.sessions.__approvals__.pendingApprovals.length, 1);
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 1);
+});
+
+test('plays sound and balloon for short replies at the default threshold of 0 (user decision)', async () => {
+  const ctx = setup({ config: { notification: { aggregateWindowMs: 0 } } });
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 1, runArmed: true, runStartedAt: ctx.clock.value, ariaBusy: true }));
+  ctx.clock.value += 1500;
+  await ctx.sendSnapshot(snapshot({ at: ctx.clock.value, stopActive: 0, runArmed: true, messages: {
+    count: 3, lastAssistantId: 'm2', lastAssistantLength: 5, lastAssistantHash: 'h2', lastRole: 'assistant', textStableMs: 2000
+  } }));
+  assert.equal(ctx.notificationCreates.length, 1, 'しきい値未満でも通知する');
+  assert.equal(ctx.audioCalls.length, 1);
+  assert.equal(ctx.core.memory.suppressLog.filter((entry) => entry.reason === 'below-threshold').length, 0);
+  assert.equal(ctx.core.memory.journal.sessions[CONV].unread, true);
+});
+
+test('recovers an orphaned content script by reinjection without reloading the tab (REQ-8.13)', async () => {
+  let injected = 0;
+  const ctx = setup({
+    tabMessage: (tabId, message) => {
+      if (message.type === 'ping') {
+        return injected > 0 ? { ok: true, snapshot: snapshot({}) } : null;
+      }
+      if (message.type === 'probe-visibility') return { ok: true, visibility: { visible: false, hasFocus: false } };
+      return { ok: true };
+    }
+  });
+  const original = ctx.fake.chrome.scripting.executeScript;
+  ctx.fake.chrome.scripting.executeScript = async (injection) => {
+    if (Array.isArray(injection.files)) injected += 1;
+    return original(injection);
+  };
+
+  await ctx.scan();
+  const fileInjections = ctx.fake.created.injected.filter((entry) => Array.isArray(entry.files));
+  assert.equal(fileInjections.length, 1, 'content script を再注入する');
+  assert.ok(fileInjections[0].files.indexOf('src/content/content.js') !== -1);
+  assert.equal(ctx.core.memory.healthByTab[1], undefined, '回復したら検出異常にしない');
+  assert.ok(ctx.core.memory.tabSnapshots[1], '再注入後にスナップショットを取得する');
+  assert.equal(typeof ctx.fake.chrome.tabs.reload, 'undefined', 'タブをリロードしない');
+});
+
+test('throttles failed reinjections and marks tab-gone after repeated failures (REQ-8.13 / REQ-3.19)', async () => {
+  const ctx = setup({
+    tabMessage: (tabId, message) => {
+      if (message.type === 'ping') return null;
+      if (message.type === 'probe-visibility') return { ok: true, visibility: { visible: false, hasFocus: false } };
+      return { ok: true };
+    }
+  });
+  await ctx.scan();
+  await ctx.scan();
+  await ctx.scan();
+  const fileInjections = ctx.fake.created.injected.filter((entry) => Array.isArray(entry.files));
+  assert.equal(fileInjections.length, 1, '再試行間隔内は再注入しない');
+  assert.equal(ctx.core.memory.healthByTab[1].code, 'tab-gone');
+});
+
+test('migrates and persists v1 settings on load (default threshold 5s to 0)', async () => {
+  const ctx = setup({
+    local: {
+      settings: {
+        version: 1,
+        global: { enabled: true, mute: { all: false, until: null } },
+        types: {
+          reply: { minDurationMs: 5000, volume: 0.5 },
+          background: { minDurationMs: 5000 }
+        }
+      }
+    }
+  });
+  await ctx.core.init();
+  assert.equal(ctx.core.memory.settings.version, 2);
+  assert.equal(ctx.core.memory.settings.types.reply.minDurationMs, 0);
+  assert.equal(ctx.core.memory.settings.types.reply.volume, 0.5);
+  const stored = ctx.fake.storage.local._data().settings;
+  assert.equal(stored.version, 2, '移行結果を storage に書き戻す');
+  assert.equal(stored.types.reply.minDurationMs, 0);
+});
+
+test('includes build identification (version and capabilities) in diagnostics', async () => {
+  const ctx = setup({});
+  const diagnostics = ctx.core.buildDiagnostics();
+  assert.match(diagnostics.version, /^\d+\.\d+\.\d+$/, 'バージョンはマスクせず出す');
+  assert.equal(diagnostics.build.settingsSchema, 2);
+  assert.ok(diagnostics.build.capabilities.indexOf('reinject-content-script') !== -1);
+  assert.ok(diagnostics.build.capabilities.indexOf('threshold-default-zero') !== -1);
+  assert.ok(diagnostics.reinject, 'includes reinjection state (build identifier)');
+});
+
+test('drops stale runs and failure codes on restart', async () => {
+  const clockNow = 10_000_000;
+  const journal = {
+    version: 1,
+    seen: {},
+    attribution: {},
+    sessions: {
+      stale: {
+        conversationId: 'stale',
+        baseline: { messageIds: [], mediaSigs: [], at: 1 },
+        armed: true,
+        run: { startedAt: clockNow - 60 * 60 * 1000, kinds: ['reply'], parkedMs: 0, parkedAt: null, stopSeqAtStart: 0 },
+        pendingApprovals: [],
+        unread: false,
+        failure: { code: 'stalled', at: clockNow - 2 * 60 * 60 * 1000, eventId: null },
+        undetermined: null,
+        lastEventAt: clockNow - 2 * 60 * 60 * 1000
+      }
+    }
+  };
+  const fake = createFakeChrome({
+    tabs: [],
+    local: { sessionJournal: journal }
+  });
+  const sandbox = createSandbox({ files: BG_FILES, chrome: fake.chrome, lang: 'ja' });
+  const core = sandbox.Muse.core.createRuntime({
+    chrome: fake.chrome,
+    config: sandbox.Muse.config,
+    now: () => clockNow,
+    lang: 'ja',
+    audio: { async play() { return { ok: true, reason: 'ok', at: 0, soundId: 'x', kind: 'y' }; } }
+  });
+  await core.init();
+  const session = core.memory.journal.sessions.stale;
+  assert.equal(session.run, null, 'busy 上限を超えた古い実行は捨てる');
+  assert.equal(session.failure, null, '1 時間より前の失敗は捨てる');
+});
+
+test('keeps health ok when messages are readable without a log element (P-9)', async () => {
+  const ctx = setup({});
+  await ctx.core.init();
+  await ctx.sendSnapshot(snapshot({
+    hasLog: false,
+    anchorCount: 0,
+    selectorCounts: { primaryAnchor: 0, logRole: 0, messageItems: 5, stopButtons: 0, approvalCards: 0, threadRows: 20, statusPills: 1 },
+    messages: { count: 5, ids: ['m0'], lastAssistantId: 'm0', lastAssistantLength: 3, lastAssistantHash: 'h', lastRole: 'assistant', textStableMs: 5000 }
+  }));
+  ctx.clock.value += 61 * 1000;
+  await ctx.sendSnapshot(snapshot({
+    at: ctx.clock.value,
+    hasLog: false,
+    anchorCount: 0,
+    selectorCounts: { primaryAnchor: 0, logRole: 0, messageItems: 5, stopButtons: 0, approvalCards: 0, threadRows: 20, statusPills: 1 },
+    messages: { count: 5, ids: ['m0'], lastAssistantId: 'm0', lastAssistantLength: 3, lastAssistantHash: 'h', lastRole: 'assistant', textStableMs: 5000 }
+  }));
+  assert.equal(ctx.core.memory.healthByTab[1], undefined, 'メッセージが取れていれば selector-missing にしない');
+});
+
+test('detects approvals through the React Query bridge when the provider is unavailable (REQ-3.2 / P-5)', async () => {
+  const bridgeWith = (pending) => ({ ok: true, pending, queryCount: 69 });
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [
+      { ok: false, code: 'anchor-count', detail: 'anchor-count:0' },
+      bridgeWith([{ id: 'ap-b', type: 'network', sessionId: null }]),
+      bridgeWith([]),
+      bridgeWith([])
+    ]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.core.memory.rpcState[1].route, 'bridge');
+  assert.equal(ctx.core.memory.rpcState[1].ok, true);
+  assert.equal(ctx.notificationCreates.length, 1);
+  assert.equal(ctx.notificationCreates[0].id, 'muse:1:approval:ap-b');
+  assert.equal(ctx.core.memory.journal.sessions.__approvals__.pendingApprovals.length, 1);
+
+  await ctx.scan();
+  assert.equal(ctx.core.memory.rpcState[1].route, 'bridge');
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 0, '解消で通知も消える');
+  const injectionsAfterFirst = ctx.fake.created.injected.length;
+  await ctx.scan();
+  assert.equal(ctx.fake.created.injected.length, injectionsAfterFirst + 1);
+});

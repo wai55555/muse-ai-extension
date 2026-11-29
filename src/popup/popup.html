@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Muse Notify (Unofficial)</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="header-row">
+      <h1>Muse Notify</h1>
+      <span id="version" class="muted"></span>
+    </div>
+    <p id="status-line" class="status-line">Loading…</p>
+    <div class="mute-row">
+      <label class="inline">
+        <input type="checkbox" id="enabled-all">
+        <span data-i18n="ui.enabled">Notifications on</span>
+      </label>
+      <label class="inline">
+        <input type="checkbox" id="mute-all">
+        <span data-i18n="ui.muteAll">Mute all</span>
+      </label>
+      <div class="temp-mute" id="temp-mute"></div>
+      <button id="mute-clear" class="ghost" type="button" data-i18n="ui.unmute">Unmute</button>
+    </div>
+    <p id="mute-remaining" class="muted small"></p>
+  </header>
+
+  <section id="onboarding" class="card onboarding hidden">
+    <h2 data-i18n="ui.onboardingTitle">First, check the sound</h2>
+    <p class="small" data-i18n="ui.onboardingBody">Pick a notification sound and play a test.</p>
+    <div class="onboarding-controls">
+      <select id="onboarding-sound"></select>
+      <button id="onboarding-test" type="button" data-i18n="ui.onboardingTest">Play test + notify</button>
+    </div>
+    <div class="onboarding-controls">
+      <button id="onboarding-heard" type="button" class="primary" data-i18n="ui.onboardingHeard">I heard it</button>
+      <button id="onboarding-not-heard" type="button" class="ghost" data-i18n="ui.onboardingNotHeard">I did not hear it</button>
+    </div>
+    <p id="onboarding-note" class="muted small"></p>
+  </section>
+
+  <nav class="tabs" id="type-tabs" role="tablist"></nav>
+
+  <main>
+    <section id="type-panel" class="card"></section>
+
+    <section class="card">
+      <h2 data-i18n="ui.customTitle">Custom sounds</h2>
+      <p class="small" data-i18n="ui.customBody">mp3 / wav / ogg, up to 5 MB per file.</p>
+      <div class="onboarding-controls">
+        <input type="file" id="custom-file" accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg">
+        <button id="custom-upload" type="button" data-i18n="ui.customUpload">Upload</button>
+      </div>
+      <ul id="custom-list" class="list"></ul>
+      <p id="custom-note" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="ui.healthTitle">Status and diagnostics</h2>
+      <div id="health-summary" class="kv"></div>
+      <h3 data-i18n="ui.tabsHeading">Tabs</h3>
+      <ul id="tab-list" class="list"></ul>
+      <h3 data-i18n="ui.sessionsHeading">Unread / undetermined</h3>
+      <ul id="session-list" class="list"></ul>
+      <h3 data-i18n="ui.playbackHeading">Recent playback attempts</h3>
+      <ul id="playback-list" class="list"></ul>
+      <h3 data-i18n="ui.suppressedHeading">Why it did not ring</h3>
+      <ul id="suppress-list" class="list"></ul>
+      <div class="onboarding-controls">
+        <button id="reconcile" type="button" data-i18n="ui.reconcile">Re-scan</button>
+        <button id="copy-diagnostics" type="button" data-i18n="ui.copyDiagnostics">Copy diagnostics</button>
+        <button id="run-probe" type="button" data-i18n="ui.probe">Phase 0 probe</button>
+      </div>
+      <pre id="diagnostics" class="diagnostics hidden"></pre>
+      <p class="small muted" data-i18n="ui.probeHelp">Runs on the real muse.ai tab with masked values.</p>
+      <p id="copy-note" class="muted small"></p>
+    </section>
+  </main>
+
+  <script src="../shared/namespace.js"></script>
+  <script src="../shared/constants.js"></script>
+  <script src="../shared/config.js"></script>
+  <script src="../shared/i18n.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="../shared/masking.js"></script>
+  <script src="../shared/audio-store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

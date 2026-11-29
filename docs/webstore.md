@@ -1,0 +1,207 @@
+# Chrome Web Store 公開に向けた検討
+
+対象: `Muse Notify`（v1.0.0、Manifest V3、非公式拡張）
+最終更新: 2026-11-28
+
+## 結論（要約）
+
+- **技術的には公開可能**。MV3、権限は最小（`storage` / `scripting` / `alarms` /
+  `notifications` / `offscreen`＋`https://muse.ai/*`）、リモートコードなし、データ収集なし、
+  単一目的（muse.ai の完了通知と状態表示）で説明できる。
+- **最大のリスクは名称**。`muse.ai` は第三者の商標であり、拡張名・説明で公式を想起させる形は
+  ストア審査で拒否され得る。提出前に **「Muse Notify（非公式）」等への改名**と、
+  「Meta / muse.ai とは無関係」の明記を必須とする（本リポジトリの manifest は開発名のまま）。
+- **次点のリスクは私的プロトコル依存**。Provider 面・DOM セレクタは予告なく変わり得る。
+  審査では「読み取り専用」「承認操作を行わない」「会話内容を送信しない」を説明し、
+  検出不能時はバッジ「!」と popup で可視化する設計を提示する。
+- **Phase 0 未実施**であることはストア上は問題にならないが、審査員の環境で検出できないと
+  「機能しない」判定になり得る。提出前に実機プローブ（`docs/phase0-probes.md`）を完了し、
+  既定値を確定させることが望ましい。
+
+## 1. ストア掲載に必要な変更（提出前チェックリスト）
+
+### 必須
+
+- [x] **名称の変更**（商標回避・実施済み）。候補:
+  - `Muse Notify (Unofficial)`（採用。45 文字以内）
+  - `Notify for Muse (Unofficial)`
+  - `Muse Chat Notifier (Unofficial)`
+  - manifest `name` / `short_name`、popup の `<title>`・ヘッダを変更済み。説明文では
+    「for muse.ai」と用途を示す。
+- [x] `description` を英語 132 文字以内の短文に（実施済み。§4）。
+- [ ] README / PRIVACY / SECURITY のディスクレーマーを維持。
+- [x] `docs/images/popup.png` と `store/` の画像を最新の UI で再生成（実施済み）。
+- [ ] Phase 0 プローブを実機で実行し、`provider` / `collectMessages` / `stop` /
+      `approval` の実測を `docs/phase0-probes.md` に記録（審査時の動作説明に使う）。
+- [x] ストア用のサポート URL（GitHub Issues）とプライバシーポリシー URL
+      （`https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md`）を用意。
+- [ ] デベロッパーアカウント（$5）と本人確認を完了。
+
+### 推奨
+
+- [ ] `homepage_url`（設定済み）と `author` をストア情報と一致させる。
+- [ ] 公開範囲は最初 **Unlisted（限定公開）** で審査を通し、動作確認後に Public へ。
+- [ ] スクリーンショット 3〜5 枚（1280×800）: 設定、承認タブ、診断、サイドバー状態。
+- [ ] 小型プロモ画像 440×280、マーキー 1400×560（任意）。
+- [ ] リリースノート（ストアの「新機能」欄）に v1.0.0 の概要を英語で記載
+      （GitHub Release は作らない方針だが、ストア欄は別）。
+
+## 2. 名称・商標の整理
+
+- Chrome Web Store のポリシーは、他者の商標を拡張名・アイコン・説明で**誤認を招く形**で
+  使うことを禁じている。`muse.ai` を名乗る場合は「for」「unofficial」を明示し、
+  公式ロゴ・公式スクリーンショットを使わない。
+- アイコンは自前生成（`tools/make_icons.py`）。muse.ai のロゴを使用しない。
+- 説明の冒頭に「Unofficial extension for muse.ai. Not affiliated with Meta.」を置く。
+- ストアの「作者」欄に個人名/ハンドルを設定し、公式と誤認させない。
+
+## 3. 単一目的（Single purpose）の説明文
+
+> Muse Notify adds completion notifications and a sidebar status view to muse.ai. It observes
+> the page the user already has open (read-only), and it reports reply completion, approval
+> requests, and background-task completion through local sound, desktop notifications, a
+> toolbar badge, and a sidebar marker.
+
+## 4. リスティング文案
+
+### 英語（short description, ≤132 chars）
+
+> Unofficial muse.ai helper: sound and desktop notifications for replies, approvals, and background tasks, plus sidebar status.
+
+### 英語（detailed description）
+
+> Muse Notify is an unofficial companion for muse.ai. It watches the muse.ai tab you already
+> have open and tells you when something needs your attention.
+>
+> • Reply completion: a sound and a desktop notification when a reply finishes. Short replies
+>   are included by default (the minimum-duration threshold is configurable).
+> • Approval requests: an immediate notification with the approval type; the notification is
+>   cleared when the request is resolved.
+> • Background tasks: completion of background work, plus a separate failure channel
+>   (quota, refusal, delivery unconfirmed, type mismatch, system cancellation, stalled).
+> • Sidebar status: running / waiting-for-approval / done-unread markers on side-chat rows,
+>   drawn with CSS pseudo-elements (the page text is never modified).
+> • Visual channels: toolbar badge, tooltip, and a favicon dot on the tab that owns the event.
+> • Settings: per-kind sound, volume, foreground sound/balloon, visual notifications,
+>   minimum generation time, priority, global or timed mute, custom sounds, and test fire.
+> • Diagnostics: detection health, playback attempts, reasons a notification was suppressed,
+>   undetermined sessions, and a masked diagnostics copy. No telemetry.
+>
+> Privacy: no data collection and no network requests. Conversation content never leaves the
+> page. The extension never approves requests, never changes permissions, and never reloads
+> your tabs. It runs only on https://muse.ai/*.
+>
+> This extension is not affiliated with Meta or muse.ai.
+
+### 日本語（short description）
+
+> muse.ai の非公式ヘルパー。返信・承認・背景作業の完了を音とデスクトップ通知で知らせ、サイドバーに状態を表示します。
+
+### 日本語（detailed description）
+
+> Muse Notify は muse.ai の非公式拡張です。開いている muse.ai のタブを監視し、確認が必要な
+> タイミングを知らせます。
+>
+> ・返信完了: 返信が終わると音とデスクトップ通知。短い返信も既定で通知します（生成時間の
+>   しきい値は設定で変更可能）。
+> ・承認リクエスト: 出現時に即時通知し、解消されると通知を消します。
+> ・背景作業: 背景タスクの完了を通知。失敗系（制限到達・生成不可・配信未確定・種別不一致・
+>   システム取消・停滞）は別文面・別音で通知します。
+> ・サイドバー状態: サイドチャット行に稼働中／承認待ち／完了（未読）を CSS で表示します
+>   （ページのテキストは変更しません）。
+> ・視覚通知: バッジ、ツールチップ、帰属タブの favicon。
+> ・設定: 種別ごとの音・音量・前面可否・視覚通知・しきい値・priority、ミュート（全体／
+>   タイマー）、カスタム音声、テスト再生。
+> ・自己診断: 検出 health、再生試行、鳴らなかった理由、確定不能、マスク済み診断コピー。
+>   テレメトリ送信はありません。
+>
+> プライバシー: データ収集・外部通信はありません。会話内容はページ外へ出しません。承認の
+> 決定・権限変更・タブのリロードは行いません。動作対象は https://muse.ai/* のみです。
+>
+> 本拡張は Meta および muse.ai とは無関係です。
+
+### カテゴリ・言語
+
+- Category: **Productivity**（または Tools）
+- Language: English + Japanese
+- UI: ブラウザ言語に追従（`ja*` → 日本語、それ以外 → 英語）。ストア画像は英語 UI を使用。
+- Visibility: 最初は Unlisted、確認後に Public
+
+## 5. 権限の justification（審査用の回答）
+
+| Permission | Justification |
+| --- | --- |
+| `storage` | Persist the user's notification settings and a deduplication journal so the same event is not notified twice across restarts. |
+| `scripting` | Inject a self-contained function into the open muse.ai page to read pending approvals and task status through the page's existing provider (read-only). |
+| `alarms` | Run a periodic (~30 s) rescan so completions are not missed when background timers are throttled. |
+| `notifications` | Show local desktop notifications for completion, approval, and failure events. |
+| `offscreen` | Play notification sounds through a dedicated offscreen document (`AUDIO_PLAYBACK` only). |
+| Host `https://muse.ai/*` | The extension only operates on muse.ai; it must observe that page's DOM and provider. No other host is requested. |
+| Remote code | **None.** All code ships in the package; no eval, no remote scripts, no WebSocket client. |
+
+## 6. データ使用（Privacy practices）の回答
+
+- 収集するユーザーデータ: **なし**
+- データの販売・第三者提供: **なし**
+- 認証情報: **扱わない**
+- 通信: 外部送信なし（拡張自身のファイル読み込みと、開いているページへの注入のみ）
+- 会話内容: ページ外へ出さない（許可リスト項目のみ）
+- 保存: ブラウザ内（`chrome.storage` / IndexedDB）のみ
+- 削除: アンインストールで消える
+
+ポリシー URL は `PRIVACY.md` を GitHub で公開したものを使う。
+
+## 7. 画像アセット
+
+| 用途 | サイズ | パス | 状態 |
+| --- | --- | --- | --- |
+| ストアアイコン | 128×128 | `icons/icon-128.png` | あり（自前生成） |
+| スクリーンショット 1 | 1280×800 | `store/screenshot-1-1280x800.png` | 生成済み |
+| スクリーンショット 2 | 1280×800 | `store/screenshot-2-1280x800.png` | 生成済み |
+| スクリーンショット 3 | 1280×800 | `store/screenshot-3-1280x800.png` | 生成済み |
+| 小型プロモ | 440×280 | `store/small-promo-440x280.png` | 生成済み |
+| マーキー | 1400×560 | `store/marquee-1400x560.png` | 生成済み |
+| README 用 | 800×1300 | `docs/images/popup.png` | 生成済み |
+| リスティング文案 | — | `store/listing-en.md` / `store/listing-ja.md` | 作成済み |
+| 審査用コメント | — | `store/reviewer-notes.md`（英日） | 作成済み |
+| 英語 UI の popup | 800×1300 | `store/popup-*-en.png` | 作成済み |
+
+- 24-bit PNG（アルファなし）で書き出す。スクリーンショットに公式ロゴ・他社 UI を入れない。
+- 3 枚目は「サイドバー状態」の模式図（muse.ai の実画面ではなく、本拡張の描画ルールを
+  示す図）として扱い、画像内にもその旨を明記している。
+
+## 8. 審査で質問されやすい点と回答
+
+1. **なぜホスト権限が muse.ai 全体か** — DOM 観測とページ内 Provider の参照に必要。
+   他サイトでは動作しない（content script の matches は `https://muse.ai/*` のみ）。
+2. **自動操作ではないか** — 承認の決定・クリック代行・権限変更は行わない。参照系 RPC のみ。
+3. **会話内容を送っているのでは** — 送らない。SW/通知/診断へ渡すのは ID・種別・状態・件数・
+   ハッシュのみ。診断はマスク済み。
+4. **通知音の権利** — Web Audio による自前合成。第三者の音源ファイルを同梱しない。
+5. **タブのリロード** — 行わない。拡張更新で content script が孤児化した場合は再注入で回復。
+6. **プライバシー** — 収集なし・外部送信なし。ポリシーは PRIVACY.md。
+
+## 9. 公開後の運用
+
+- Phase 0 の実測結果を `docs/phase0-probes.md` に記録し、`config.js` / `selectors.js` を確定。
+- muse.ai の DOM 変更で検出が壊れた場合は、バッジ「!」と popup の health で可視化される。
+  修正版を 1.0.x として提出する（ストアのバージョンは manifest と一致）。
+- セレクタのリモート配布・テレメトリ送信は行わない（v1 の範囲外）。
+- ストアの「限定公開」で段階的に配布し、問題があれば Unlisted に戻す。
+
+## 10. 提出手順（要約）
+
+1. 名称変更と文案確定（§1〜§4）。
+2. `npm test` / `npm run test:coverage` / Chrome での手動確認。
+3. ZIP 作成: リポジトリ直下から `manifest.json`, `src/`, `icons/` のみを含める
+   （`test/`, `docs/`, `tools/`, `doc/`, `.github/` は不要）。
+4. Chrome Web Store Developer Dashboard → New item → ZIP アップロード。
+5. ストア情報（名称・説明・カテゴリ・言語・画像・URL）を入力。
+6. 権限 justification とデータ使用を回答し、審査へ提出。
+7. 審査通過後、Unlisted で動作確認してから Public に切り替え。
+
+ZIP 作成例:
+
+```bash
+zip -r muse-notify-1.0.0.zip manifest.json src icons
+```

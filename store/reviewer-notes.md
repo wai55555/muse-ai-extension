@@ -1,0 +1,158 @@
+# Reviewer notes / 審査用コメント
+
+Paste the matching section into the Chrome Web Store "Reviewer notes" field (or attach this
+file). Both languages say the same thing.
+
+---
+
+## English
+
+### What the extension does
+
+Muse Notify (Unofficial) v1.0.0 adds completion notifications and a sidebar status view to
+muse.ai. It observes the muse.ai tab the user already has open, read-only, and reports reply
+completion, approval requests, and background-task completion through local sound, desktop
+notifications, a toolbar badge, and a sidebar marker.
+
+The extension is **not affiliated with Meta or muse.ai**.
+
+### Single purpose
+
+Observe an open muse.ai tab and notify the user about reply / approval / background-task
+completion, plus show per-session status in the sidebar.
+
+### How to test
+
+The extension needs a muse.ai account; no test account is included. Without signing in, the
+popup correctly reports a detection issue (`selector-missing`) and the toolbar badge shows
+`!` — this is expected.
+
+With a signed-in account:
+
+1. Load the unpacked extension, open the popup, and complete the onboarding sound check
+   (or press "Play test + notify").
+2. Reply completion: open a chat, send a message, and wait for the reply to finish. A sound
+   and a desktop notification appear; the chat row gets a green ✓; the favicon shows a dot.
+3. Approval request: trigger any approval (for example a network or connector approval).
+   A notification appears immediately, the chat row shows an amber ◆, and the notification
+   clears when the approval is resolved.
+4. Background task: start a background task and wait for completion. A distinct notification
+   and sound are used.
+5. Diagnostics: open the popup → "Status and diagnostics" shows detection health, playback
+   attempts, and suppression reasons. "Copy diagnostics" produces masked output;
+   "Phase 0 probe" reports provider/approval/task keys with values masked.
+
+All of the above only reads the page. The extension never approves a request, never changes
+permissions, and never reloads a tab.
+
+### Permissions
+
+| Permission | Why it is needed |
+| --- | --- |
+| `storage` | Save user settings and a deduplication journal locally. |
+| `scripting` | Inject a self-contained read-only function into the open muse.ai page to read pending approvals and task status through the page's existing provider. |
+| `alarms` | Run a periodic (~30 s) rescan so completions are not missed while timers are throttled. |
+| `notifications` | Show local desktop notifications. |
+| `offscreen` | Play notification sounds in a dedicated offscreen document (`AUDIO_PLAYBACK` only). |
+| Host `https://muse.ai/*` | The extension only operates on muse.ai. No other host is requested. |
+
+No `tabs`, `unlimitedStorage`, `debugger`, `cookies`, `webRequest`, or activeTab permission.
+
+### Data usage (privacy practices answers)
+
+- User data collected: **none**.
+- Sold or shared with third parties: **no**.
+- Authentication information: **not handled**.
+- Network requests: **none** (only the extension's own files and injection into the open page).
+- Conversation content: **never leaves the page**. Only allow-listed ids, types, statuses,
+  counts, and hashes cross contexts. Diagnostics mask strings/identifiers.
+- Storage: local only (`chrome.storage`, IndexedDB). Removed on uninstall.
+- Remote code: **none**. No eval, no remote scripts, no WebSocket client.
+
+Privacy policy: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+
+### Known limitations
+
+- Phase 0 (real-device probes) has not been fully executed; selectors and private page RPCs
+  are provisional. The popup's "Phase 0 probe" exists for exactly this verification.
+- muse.ai may change its DOM or private protocol at any time. Detection failures are surfaced
+  in the popup and with a `!` badge instead of failing silently.
+- The extension UI follows the browser language (Japanese or English).
+
+### Contact
+
+https://github.com/wai55555/muse-ai-extension/issues
+
+---
+
+## 日本語
+
+### 拡張の目的
+
+Muse Notify (Unofficial) v1.0.0 は、muse.ai に完了通知とサイドバー状態表示を追加します。
+ユーザーが既に開いている muse.ai のタブを**読み取り専用**で観測し、返信完了・承認リクエスト・
+背景作業の完了を、ローカルの音・デスクトップ通知・ツールバーバッジ・サイドバーのマーカーで
+知らせます。
+
+本拡張は **Meta および muse.ai とは無関係**です。
+
+### 単一目的
+
+開いている muse.ai タブを観測し、返信／承認／背景作業の完了を通知し、セッションごとの状態を
+サイドバーに表示すること。
+
+### 審査での確認手順
+
+muse.ai のアカウントが必要です（テストアカウントは同梱していません）。未ログインの場合、
+popup は検出異常（`selector-missing`）を表示し、バッジが「!」になります（想定どおりの動作）。
+
+ログイン済みの場合:
+
+1. 拡張を読み込み、popup を開いてオンボーディングの音確認を完了（または「テスト再生＋通知」）。
+2. 返信完了: チャットでメッセージを送信し、返信の完了を待つ。音とデスクトップ通知が出て、
+   行に緑の ✓、favicon にドットが付きます。
+3. 承認リクエスト: 任意の承認（network／connector 等）を発生させる。即時に通知が出て行が
+   琥珀色の ◆ になり、承認が解消されると通知が消えます。
+4. 背景作業: 背景タスクを開始して完了を待つ。専用の通知と音が出ます。
+5. 自己診断: popup の「状態と自己診断」で health・再生試行・抑制理由を確認。
+   「診断情報をコピー」はマスク済みの出力を返し、「Phase 0 プローブ」は Provider・承認・
+   タスクのキーを値なしで表示します。
+
+上記はいずれもページを読むだけで、承認の決定・権限変更・タブのリロードは行いません。
+
+### 権限
+
+| 権限 | 用途 |
+| --- | --- |
+| `storage` | 設定と重複排除ジャーナルをローカル保存。 |
+| `scripting` | 開いている muse.ai ページへ読み取り専用の自己完結関数を注入し、既存 Provider から承認・タスク状態を取得。 |
+| `alarms` | 約 30 秒ごとの再スキャン（タイマ抑制時の取りこぼし防止）。 |
+| `notifications` | ローカルのデスクトップ通知。 |
+| `offscreen` | 通知音の再生専用（`AUDIO_PLAYBACK` のみ）。 |
+| ホスト `https://muse.ai/*` | 動作対象は muse.ai のみ。他ホストは要求しません。 |
+
+`tabs` / `unlimitedStorage` / `debugger` / `cookies` / `webRequest` / activeTab は要求しません。
+
+### データ使用（プライバシー回答）
+
+- 収集するユーザーデータ: **なし**
+- 販売・第三者提供: **なし**
+- 認証情報: **扱わない**
+- 通信: **なし**（拡張自身のファイルと、開いているページへの注入のみ）
+- 会話内容: **ページ外へ出さない**（許可リストの ID・種別・状態・件数・ハッシュのみ）
+- 保存: ブラウザ内のみ（`chrome.storage` / IndexedDB）。アンインストールで削除。
+- リモートコード: **なし**（eval・リモートスクリプト・WebSocket クライアントなし）
+
+プライバシーポリシー: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+
+### 既知の制限
+
+- Phase 0（実機プローブ）は未完了で、セレクタと私的 RPC は暫定値です。popup の
+  「Phase 0 プローブ」がその確認用です。
+- muse.ai の DOM／私的プロトコルは予告なく変わり得ます。検出不能時はバッジ「!」と popup で
+  可視化し、黙って鳴らない状態を作りません。
+- UI はブラウザの言語に追従します（日本語／英語）。
+
+### 連絡先
+
+https://github.com/wai55555/muse-ai-extension/issues

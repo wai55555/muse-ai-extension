@@ -1,0 +1,148 @@
+# Muse Notify (unofficial)
+
+[![test](https://github.com/wai55555/muse-ai-extension/actions/workflows/test.yml/badge.svg)](https://github.com/wai55555/muse-ai-extension/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Manifest V3](https://img.shields.io/badge/manifest-v3-informational)
+
+A Chrome extension (Manifest V3) that observes **muse.ai** and adds:
+
+1. **Completion notifications** — sound and desktop notifications for reply completion,
+   approval requests, and background-task completion (plus a separate failure kind:
+   quota, refusal, delivery unconfirmed, type mismatch, system cancellation, stalled).
+2. **Sidebar status** — a shape-and-color marker on each side-chat row for
+   running / waiting-for-approval / done-unread (idle rows show nothing).
+3. **Visual channels** — toolbar badge (unread count, or "!" on detection errors), tooltip,
+   and a favicon dot on the attributed tab.
+4. **Settings and self-diagnostics** — per-kind sound/volume/foreground/visual/threshold/priority,
+   mute (global or timed), test fire, health, playback attempts, suppression reasons, masked
+   diagnostics copy, and a Phase 0 probe. The UI follows the browser language
+   (Japanese for `ja*`, English otherwise); notification copy does the same.
+
+<p align="center"><img src="docs/images/popup.png" alt="Popup: per-kind settings" width="380"></p>
+
+> **Unofficial.** Not affiliated with Meta or muse.ai. The extension is read-only with respect
+> to muse.ai: it never approves requests, never changes permissions, and never sends
+> conversation content anywhere.
+
+## Install (development)
+
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Choose **Load unpacked** and select this repository root.
+3. Open a logged-in muse.ai tab.
+4. Open the extension popup and complete the onboarding sound check.
+
+Chrome 116 or newer. No build step, no npm dependencies.
+
+## How it works
+
+- **Service worker** — state machine, dedupe journal, notifications, badge, health, settings.
+- **Content script (isolated world)** — scoped `MutationObserver`, low-frequency polling only
+  while active, sidebar painting with `::after` (row `textContent` is never modified),
+  favicon/title flags. It makes no decisions.
+- **MAIN-world function** — injected with `chrome.scripting.executeScript` to discover the
+  page's RPC provider, subscribe to push wakes, and read pending approvals (read-only). When
+  the provider cannot be found, a React Query **bridge** is used instead.
+- **Offscreen document** — sound only (`AUDIO_PLAYBACK`): Web Audio preset synthesis and
+  IndexedDB blobs for custom sounds.
+
+Push wakes are used only as a re-query trigger. RPC re-queries are limited to one leader tab
+per scan. Detection falls back to `[data-message-item]` when `aria-label` / `role="log"`
+anchors are absent, and an orphaned content script is reinjected without reloading the tab.
+
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| `storage` | settings, dedupe journal, thread-name map |
+| `scripting` | read the open muse.ai page (MAIN-world read-only RPC) |
+| `alarms` | periodic rescan (about 30 s) |
+| `notifications` | desktop notifications |
+| `offscreen` | play notification sounds |
+| `https://muse.ai/*` | the only host the extension runs on |
+
+No `tabs`, `unlimitedStorage`, `debugger`, `cookies`, or remote code.
+
+## Privacy
+
+No data collection, no telemetry, no external requests. Conversation text never leaves the
+page; only allow-listed ids, types, statuses, counts, and hashes cross contexts. Local storage
+only (`chrome.storage` and IndexedDB). See [PRIVACY.md](PRIVACY.md).
+
+## Status
+
+- **Phase 0 (real-device probes) is not yet executed.** Values marked "仮" live in
+  `src/shared/config.js` and `src/shared/selectors.js`. The popup's **Phase 0 probe** reports
+  provider connectivity, push events, approval response keys, task RPC availability, the
+  bridge route, and fiber `createdAt` coverage with masked values.
+- Decisions and their defaults: [docs/decisions.md](docs/decisions.md).
+- Requirement-by-requirement trace: [docs/requirements-traceability.md](docs/requirements-traceability.md).
+
+## Testing
+
+```bash
+npm test                # 157 tests, Node's built-in runner, no dependencies
+npm run test:coverage   # V8 coverage
+node tools/make_fixture_html.js   # regenerate the Chrome smoke fixture
+```
+
+The suite covers the state machine, dedupe, aggregation, foreground suppression, notification
+planning, badge, masking, selectors, content observation, service-worker glue, offscreen audio,
+the popup UI, manifest invariants, MAIN-world self-containment, and an end-to-end pipeline.
+
+- [docs/manual-tests.md](docs/manual-tests.md) — real-device checklist mapped to the spec.
+- [docs/chrome-smoke.md](docs/chrome-smoke.md) — headless Chrome + DevTools protocol smoke run.
+
+## Repository layout
+
+```
+manifest.json                 MV3 manifest
+src/shared/                   pure logic shared by every context (no dependencies)
+src/main-world/provider-rpc.js  self-contained injected function
+src/content/content.js        observation, wake relay, sidebar/visual painting
+src/background/               service worker, state machine driving, notifications, audio
+src/offscreen/                sound-only offscreen document
+src/popup/                    popup UI
+test/                         fake Chrome / fake DOM harness and 157 tests
+tools/                        icon generator and fixture generator
+docs/                         design records, probes, manual tests, Web Store notes
+doc/                          the v1 specification (Japanese)
+```
+
+Design rationale for every requirement lives in
+[docs/requirements-traceability.md](docs/requirements-traceability.md) and the
+[v1 specification](doc/muse-ai-extension-v1-spec.md) (Japanese).
+
+## Chrome Web Store
+
+Store readiness notes, listing drafts, permission justifications, reviewer notes (English and
+Japanese), and store assets are in [docs/webstore.md](docs/webstore.md) and [`store/`](store/). The manifest name is
+**Muse Notify (Unofficial)** to avoid implying affiliation; the store checklist covers the
+remaining submission steps.
+
+## 日本語（要約）
+
+muse.ai の使い勝手を上げる**非公式**の Chrome 拡張（Manifest V3）です。
+
+- **完了通知**: 通常返信・承認リクエスト・背景作業の完了を、種別ごとの音とデスクトップ通知で
+  知らせます。失敗系（制限到達・生成不可・配信未確定・種別不一致・システム取消・停滞）は
+  完了とは別文面・別音で通知します。
+- **サイドバー状態表示**: サイドチャット欄の各行に、稼働中（●）／承認待ち（◆）／
+  完了（未読）（✓）を CSS の `::after` で表示します（停止中は無表示）。
+- **視覚通知**: バッジ（未読件数、検出異常時は「!」）、ツールチップ、favicon。
+- **設定・自己診断**: 種別ごとの音・音量・前面可否・視覚通知・しきい値（既定 0）・priority、
+  ミュート（全体／タイマー）、テスト再生、health・再生試行・抑制理由の表示、
+  マスク済み診断コピー、Phase 0 プローブ。UI と通知文面はブラウザの言語に追従します
+  （日本語 UI 以外では英語）。
+
+読み取り専用の方針（承認の決定・権限変更・会話本文の外部送信を行わない）、
+タブをリロードしない方針、権限は `storage` / `scripting` / `alarms` / `notifications` /
+`offscreen` と `https://muse.ai/*` のみです。詳細は
+[docs/requirements-traceability.md](docs/requirements-traceability.md) と仕様書
+[doc/muse-ai-extension-v1-spec.md](doc/muse-ai-extension-v1-spec.md) を参照してください。
+
+インストールは `chrome://extensions` → デベロッパーモード → 「パッケージ化されていない拡張を
+読み込む」でこのリポジトリを指定します（Chrome 116 以上、ビルド不要）。
+
+## License
+
+MIT © 2026 wai55555. See [LICENSE](LICENSE).

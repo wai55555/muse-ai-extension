@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "Muse Notify (Unofficial)",
+  "short_name": "Muse Notify",
+  "version": "1.0.0",
+  "description": "Unofficial muse.ai helper: sound and desktop notifications for replies, approvals, and background tasks, plus sidebar status.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms",
+    "notifications",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://muse.ai/*"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://muse.ai/*"
+      ],
+      "js": [
+        "src/shared/namespace.js",
+        "src/shared/constants.js",
+        "src/shared/config.js",
+        "src/shared/selectors.js",
+        "src/shared/settings.js",
+        "src/shared/i18n.js",
+        "src/shared/state-machine.js",
+        "src/shared/masking.js",
+        "src/shared/dom-utils.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "muse.ai 通知・状態表示",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "toggle-mute": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+M",
+        "mac": "Command+Shift+M"
+      },
+      "description": "一時ミュート（15分）をトグル"
+    }
+  },
+  "homepage_url": "https://github.com/wai55555/muse-ai-extension"
+}

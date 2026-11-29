@@ -1,0 +1,371 @@
+// Notification copy (Japanese/English) and text composition.
+
+(function defineI18n(globalScope) {
+  'use strict';
+  const Muse = globalScope.Muse;
+
+  const dictionaries = {
+    ja: {
+      'notify.reply.title': '返信が完了しました',
+      'notify.reply.body': '{session}',
+      'notify.background.title': '背景作業が完了しました',
+      'notify.background.body': '{session}',
+      'notify.approval.title': '承認リクエストがあります',
+      'notify.approval.body': '{session}（{type}）',
+      'notify.failure.title': '生成に失敗しました（{reason}）',
+      'notify.failure.body': '{session}',
+      'notify.aggregate.title': '{kind}の完了が{n}件あります',
+      'notify.aggregate.body': '{session} ほか',
+      'notify.sessionFallback': 'muse.ai',
+      'notify.unknownType': '承認',
+      'kind.reply': '返信',
+      'kind.background': '背景作業',
+      'kind.approval': '承認',
+      'kind.failure': '失敗',
+      'reason.quota': '制限到達',
+      'reason.refusal': '生成不可',
+      'reason.delivery-unconfirmed': '配信未確定',
+      'reason.type-mismatch': '種別不一致',
+      'reason.cancelled-system': 'システム側の取消',
+      'reason.stalled': '停滞',
+      'health.ok': '検出できています',
+      'health.selector-missing': 'セレクタが見つかりません',
+      'health.dead-shell': 'ページが描画されていません',
+      'health.tab-gone': 'タブを読み取れません',
+      'health.provider-unavailable': 'ページ内 RPC に接続できません',
+      'badge.title.count': '未読の完了: {n}件',
+      'badge.title.issue': '検出異常: {n}タブ',
+      'badge.title.idle': 'muse.ai 通知（待機中）',
+      'suppress.muted': 'ミュート中',
+      'suppress.type-disabled': '種別が無効',
+      'suppress.foreground-sound': '前面表示のため音を抑制',
+      'suppress.foreground-balloon': '前面表示のためバルーンを抑制',
+      'suppress.below-threshold': '生成時間がしきい値未満',
+      'suppress.stopped-by-user': 'ユーザーが停止',
+      'suppress.dedupe': '通知済み',
+      'suppress.aggregated': '集約',
+      'suppress.not-armed': '開始を観測していない',
+      'suppress.undetermined': '完了を確定できない',
+      'audio.ok': '再生成功',
+      'audio.failed': '再生失敗',
+      'audio.no-document': 'offscreen を用意できない',
+      'audio.custom-missing': 'カスタム音声が見つからない'
+    },
+    en: {
+      'notify.reply.title': 'Reply finished',
+      'notify.reply.body': '{session}',
+      'notify.background.title': 'Background task finished',
+      'notify.background.body': '{session}',
+      'notify.approval.title': 'Approval requested',
+      'notify.approval.body': '{session} ({type})',
+      'notify.failure.title': 'Generation failed ({reason})',
+      'notify.failure.body': '{session}',
+      'notify.aggregate.title': '{kind}: {n} finished',
+      'notify.aggregate.body': '{session} and others',
+      'notify.sessionFallback': 'muse.ai',
+      'notify.unknownType': 'approval',
+      'kind.reply': 'Replies',
+      'kind.background': 'Background tasks',
+      'kind.approval': 'Approvals',
+      'kind.failure': 'Failures',
+      'reason.quota': 'quota reached',
+      'reason.refusal': 'generation refused',
+      'reason.delivery-unconfirmed': 'delivery unconfirmed',
+      'reason.type-mismatch': 'type mismatch',
+      'reason.cancelled-system': 'cancelled by system',
+      'reason.stalled': 'stalled',
+      'health.ok': 'detecting',
+      'health.selector-missing': 'selectors not found',
+      'health.dead-shell': 'page not rendered',
+      'health.tab-gone': 'tab unreadable',
+      'health.provider-unavailable': 'page RPC unavailable',
+      'badge.title.count': 'Unread completions: {n}',
+      'badge.title.issue': 'Detection issues: {n} tabs',
+      'badge.title.idle': 'muse.ai notifications (idle)',
+      'suppress.muted': 'muted',
+      'suppress.type-disabled': 'type disabled',
+      'suppress.foreground-sound': 'sound suppressed (foreground)',
+      'suppress.foreground-balloon': 'balloon suppressed (foreground)',
+      'suppress.below-threshold': 'shorter than threshold',
+      'suppress.stopped-by-user': 'stopped by user',
+      'suppress.dedupe': 'already notified',
+      'suppress.aggregated': 'aggregated',
+      'suppress.not-armed': 'start not observed',
+      'suppress.undetermined': 'completion undetermined',
+      'audio.ok': 'played',
+      'audio.failed': 'playback failed',
+      'audio.no-document': 'offscreen unavailable',
+      'audio.custom-missing': 'custom sound missing'
+    }
+  };
+
+
+  // Popup UI strings. The popup uses the browser UI language: Japanese for `ja*`,
+  // English for everything else.
+  Object.assign(dictionaries.ja, {
+    'ui.appTitle': 'Muse Notify (Unofficial)',
+    'ui.tabsHeading': 'タブ',
+    'ui.sessionsHeading': '未読・確定不能',
+    'ui.playbackHeading': '直近の再生試行',
+    'ui.suppressedHeading': '鳴らなかった理由',
+    'ui.enabled': '通知を有効',
+    'ui.muteAll': '全体ミュート',
+    'ui.unmute': '解除',
+    'ui.muteNone': 'ミュートなし',
+    'ui.muteAllActive': 'ミュート中（全体）: 音とバルーンを止めています',
+    'ui.muteTempActive': '一時ミュート中: 残り約 {minutes} 分',
+    'ui.minutes': '{n}分',
+    'ui.onboardingTitle': 'はじめに：音の確認',
+    'ui.onboardingBody': '通知音を選んでテスト再生し、聞こえたかを確認してください（自己診断の入口）。初期状態では3種別＋失敗系で聞き分けられる音を割り当てています。',
+    'ui.onboardingTest': 'テスト再生＋通知',
+    'ui.onboardingHeard': '聞こえた',
+    'ui.onboardingNotHeard': '聞こえない',
+    'ui.onboardingTestOk': '音と通知を出しました。聞こえましたか？',
+    'ui.onboardingTestFail': 'テストを発火できませんでした。拡張を再読み込みしてください。',
+    'ui.onboardingNotHeardNote': '別の音を選んで再度テストしてください。OS の通知設定で Chrome が許可されているかも確認してください。',
+    'ui.customTitle': 'カスタム音声',
+    'ui.customBody': 'mp3 / wav / ogg、1ファイル5MBまで。種別ごとに1ファイルを割り当てられ、新しいファイルの割当で置き換わります（保存は IndexedDB、設定にはメタデータのみ）。',
+    'ui.customUpload': 'アップロード',
+    'ui.customEmpty': '登録されたカスタム音声はありません',
+    'ui.customDelete': '削除',
+    'ui.customOption': 'カスタム: {name}',
+    'ui.customChooseFile': 'ファイルを選択してください。',
+    'ui.customInvalidFormat': '対応形式は mp3 / wav / ogg です。',
+    'ui.customTooLarge': '1ファイルの上限は5MBです。',
+    'ui.customTooMany': '保持できるファイルは全体で {max} 件までです。不要なファイルを削除してください。',
+    'ui.customTotalLimit': '合計容量の上限（{mb}MB）を超えます。不要なファイルを削除してください。',
+    'ui.customSaveFailed': '保存に失敗しました（IndexedDB が利用できません）。',
+    'ui.customUploaded': 'アップロードしました。音源の選択肢から割り当ててください。',
+    'ui.healthTitle': '状態と自己診断',
+    'ui.healthDetection': '検出状態',
+    'ui.healthMute': 'ミュート',
+    'ui.healthUnreadSessions': '未読セッション',
+    'ui.healthNormal': '正常',
+    'ui.healthIssues': '{n} タブで異常',
+    'ui.healthOn': '有効',
+    'ui.healthOff': '無効',
+    'ui.noTabs': 'muse.ai のタブが開かれていません（ゼロタブでは検出できません）',
+    'ui.tabActive': '（前面）',
+    'ui.tabRoute': '経路: {route}',
+    'ui.tabAdvice': '（拡張を更新・再読み込みした後は、このタブを再読み込みすると検出が戻ります）',
+    'ui.sessionsEmpty': '未読・確定不能のセッションはありません',
+    'ui.chatFallback': '会話 {id}',
+    'ui.flagUnread': '未読',
+    'ui.flagFailure': '失敗: {reason}',
+    'ui.flagUndetermined': '確定不能（要確認）: {reason}',
+    'ui.unattributed': '対象外: 承認 {approvals} 件 / タスク {tasks} 件',
+    'ui.playbackEmpty': 'まだ再生していません',
+    'ui.playbackOk': '成功',
+    'ui.playbackFail': '失敗',
+    'ui.suppressedEmpty': '抑制された通知はありません',
+    'ui.reconcile': '再照会',
+    'ui.reconcileRunning': '再照会中…',
+    'ui.copyDiagnostics': '診断情報をコピー',
+    'ui.copyDone': '診断情報をコピーしました（送信はしません）。',
+    'ui.copyFailed': 'コピーできませんでした。表示欄から手動でコピーしてください。',
+    'ui.probe': 'Phase 0 プローブ',
+    'ui.probeHelp': 'Phase 0 プローブは実 muse.ai タブで Provider の接続・購読イベント・承認応答のキー一覧・タスク RPC の有無・bridge 経路・fiber の createdAt を確認し、値を伏せた形で表示します（送信はしません）。結果に合わせて src/shared/config.js と selectors.js の「仮」を確定します。',
+    'ui.probeRunning': 'Phase 0 プローブを実行中…',
+    'ui.probeDone': 'プローブ結果を表示しました（値は伏せています。送信はしません）。',
+    'ui.probeFailed': 'プローブを実行できませんでした（muse.ai のタブを開いてください）。',
+    'ui.statusTabs': 'muse.ai タブ {n} 件',
+    'ui.statusCounts': '稼働中 {running} / 承認待ち {waiting} / 未読 {unread}',
+    'ui.statusIssues': '検出異常 {n} タブ',
+    'ui.detectIssueRunning': '検出異常を検出しました。再照会しています…',
+    'ui.kind.reply': '返信完了',
+    'ui.kind.approval': '承認',
+    'ui.kind.background': '背景作業',
+    'ui.kind.failure': '失敗',
+    'ui.panelTitle': '{kind} の設定',
+    'ui.failureNote': '失敗系は独立した疑似種別として音・音量・フォアグラウンド可否・priority を持ちます（生成時間しきい値と視覚通知の可否は持ちません）。',
+    'ui.fieldSound': '音を出す',
+    'ui.fieldSource': '音源',
+    'ui.fieldVolume': '音量',
+    'ui.fieldForegroundSound': 'フォアグラウンドでも音を出す',
+    'ui.fieldForegroundBalloon': 'フォアグラウンドでもバルーンを出す',
+    'ui.fieldVisual': 'タブの favicon で知らせる',
+    'ui.fieldThreshold': '生成時間しきい値（秒、0で無効）',
+    'ui.thresholdHelp': '既定は 0（しきい値なし＝すべての完了で通知）です。しきい値未満の完了は音とバルーンだけを抑止します（サイドバー表示・バッジ・未読は通常どおり）。',
+    'ui.fieldPriority': '通知の priority',
+    'ui.testButton': 'テスト再生＋通知',
+    'ui.testHelp': 'テストは dedupe・フォアグラウンド抑制・ミュートをバイパスして必ず出します。',
+    'ui.testNotOk': 'テストを発火できませんでした。拡張を再読み込みしてください。',
+    'ui.testMuted': 'ミュート中でしたが、テストのため音とバルーンを出しました（自己診断）。',
+    'ui.testSoundFailed': '音の再生に失敗しました。',
+    'ui.testBalloonFailed': '通知バルーンを作成できませんでした。',
+    'ui.testOsHint': '表示されない場合は OS の通知設定で Chrome を許可してください（Windows: 設定 > システム > 通知）。',
+    'ui.testFired': 'テストを発火しました。',
+    'ui.presetSoftChime': 'ソフトチャイム',
+    'ui.presetBrightBell': 'ブライトベル',
+    'ui.presetLowPulse': 'ローパルス',
+    'ui.presetAlert': 'アラート',
+    'ui.presetUnknown': '{id}'
+  });
+
+  Object.assign(dictionaries.en, {
+    'ui.appTitle': 'Muse Notify (Unofficial)',
+    'ui.tabsHeading': 'Tabs',
+    'ui.sessionsHeading': 'Unread / undetermined',
+    'ui.playbackHeading': 'Recent playback attempts',
+    'ui.suppressedHeading': 'Why it did not ring',
+    'ui.enabled': 'Notifications on',
+    'ui.muteAll': 'Mute all',
+    'ui.unmute': 'Unmute',
+    'ui.muteNone': 'Not muted',
+    'ui.muteAllActive': 'Muted: sound and balloons are off',
+    'ui.muteTempActive': 'Timed mute: about {minutes} min left',
+    'ui.minutes': '{n} min',
+    'ui.onboardingTitle': 'First, check the sound',
+    'ui.onboardingBody': 'Pick a notification sound and play a test, then confirm you heard it. The defaults give the three kinds and the failure kind distinct sounds.',
+    'ui.onboardingTest': 'Play test + notify',
+    'ui.onboardingHeard': 'I heard it',
+    'ui.onboardingNotHeard': 'I did not hear it',
+    'ui.onboardingTestOk': 'Sound and notification sent. Did you hear it?',
+    'ui.onboardingTestFail': 'Could not fire the test. Reload the extension.',
+    'ui.onboardingNotHeardNote': 'Pick another sound and test again. Also check that Chrome is allowed in your OS notification settings.',
+    'ui.customTitle': 'Custom sounds',
+    'ui.customBody': 'mp3 / wav / ogg, up to 5 MB per file. One file per kind; assigning a new file replaces the old one. Files are stored in IndexedDB; settings hold metadata only.',
+    'ui.customUpload': 'Upload',
+    'ui.customEmpty': 'No custom sounds yet',
+    'ui.customDelete': 'Delete',
+    'ui.customOption': 'Custom: {name}',
+    'ui.customChooseFile': 'Choose a file first.',
+    'ui.customInvalidFormat': 'Supported formats are mp3, wav, and ogg.',
+    'ui.customTooLarge': 'The limit is 5 MB per file.',
+    'ui.customTooMany': 'You can keep up to {max} files. Delete one first.',
+    'ui.customTotalLimit': 'This exceeds the {mb} MB total limit. Delete a file first.',
+    'ui.customSaveFailed': 'Could not save the file (IndexedDB unavailable).',
+    'ui.customUploaded': 'Uploaded. Assign it from the sound selector.',
+    'ui.healthTitle': 'Status and diagnostics',
+    'ui.healthDetection': 'Detection',
+    'ui.healthMute': 'Mute',
+    'ui.healthUnreadSessions': 'Unread sessions',
+    'ui.healthNormal': 'OK',
+    'ui.healthIssues': '{n} tab(s) with issues',
+    'ui.healthOn': 'On',
+    'ui.healthOff': 'Off',
+    'ui.noTabs': 'No muse.ai tab is open (zero tabs cannot be observed)',
+    'ui.tabActive': ' (active)',
+    'ui.tabRoute': 'route: {route}',
+    'ui.tabAdvice': ' (reload this tab after updating the extension to restore detection)',
+    'ui.sessionsEmpty': 'No unread or undetermined sessions',
+    'ui.chatFallback': 'Chat {id}',
+    'ui.flagUnread': 'unread',
+    'ui.flagFailure': 'failure: {reason}',
+    'ui.flagUndetermined': 'undetermined: {reason}',
+    'ui.unattributed': 'Outside the sidebar: {approvals} approval(s) / {tasks} task(s)',
+    'ui.playbackEmpty': 'No playback yet',
+    'ui.playbackOk': 'ok',
+    'ui.playbackFail': 'failed',
+    'ui.suppressedEmpty': 'No suppressed notifications',
+    'ui.reconcile': 'Re-scan',
+    'ui.reconcileRunning': 'Re-scanning…',
+    'ui.copyDiagnostics': 'Copy diagnostics',
+    'ui.copyDone': 'Diagnostics copied (nothing is sent).',
+    'ui.copyFailed': 'Could not copy. Copy from the text area below.',
+    'ui.probe': 'Phase 0 probe',
+    'ui.probeHelp': 'Runs on the real muse.ai tab: provider connectivity, push events, approval response keys, task RPC availability, the bridge route, and fiber createdAt coverage, with values masked (nothing is sent). Use the result to finalize provisional values in src/shared/config.js and selectors.js.',
+    'ui.probeRunning': 'Running the Phase 0 probe…',
+    'ui.probeDone': 'Probe result shown (values masked; nothing is sent).',
+    'ui.probeFailed': 'Could not run the probe. Open a muse.ai tab first.',
+    'ui.statusTabs': '{n} muse.ai tab(s)',
+    'ui.statusCounts': 'running {running} / waiting {waiting} / unread {unread}',
+    'ui.statusIssues': '{n} tab(s) with issues',
+    'ui.detectIssueRunning': 'Detection issues found. Re-scanning…',
+    'ui.kind.reply': 'Reply completion',
+    'ui.kind.approval': 'Approval',
+    'ui.kind.background': 'Background task',
+    'ui.kind.failure': 'Failure',
+    'ui.panelTitle': '{kind} settings',
+    'ui.failureNote': 'Failure is a separate pseudo-kind: it has sound, volume, foreground sound/balloon, and priority, but no generation-time threshold and no visual notification.',
+    'ui.fieldSound': 'Play a sound',
+    'ui.fieldSource': 'Sound',
+    'ui.fieldVolume': 'Volume',
+    'ui.fieldForegroundSound': 'Play sound in the foreground',
+    'ui.fieldForegroundBalloon': 'Show balloon in the foreground',
+    'ui.fieldVisual': 'Favicon dot on the tab',
+    'ui.fieldThreshold': 'Minimum generation time (s, 0 = off)',
+    'ui.thresholdHelp': 'The default is 0 (no threshold: notify for every completion). Below the threshold only sound and balloon are suppressed; sidebar, badge, and unread still update.',
+    'ui.fieldPriority': 'Notification priority',
+    'ui.testButton': 'Play test + notify',
+    'ui.testHelp': 'Tests bypass dedupe, foreground suppression, and mute.',
+    'ui.testNotOk': 'Could not fire the test. Reload the extension.',
+    'ui.testMuted': 'You are muted, but the test played sound and balloon anyway (self-check).',
+    'ui.testSoundFailed': 'Sound playback failed.',
+    'ui.testBalloonFailed': 'Could not create the notification balloon.',
+    'ui.testOsHint': 'If nothing appears, allow Chrome in your OS notification settings (Windows: Settings > System > Notifications).',
+    'ui.testFired': 'Test fired.',
+    'ui.presetSoftChime': 'Soft chime',
+    'ui.presetBrightBell': 'Bright bell',
+    'ui.presetLowPulse': 'Low pulse',
+    'ui.presetAlert': 'Alert',
+    'ui.presetUnknown': '{id}'
+  });
+
+  function detectLanguage(scope) {
+    try {
+      if (scope && scope.chrome && scope.chrome.i18n && typeof scope.chrome.i18n.getUILanguage === 'function') {
+        const ui = scope.chrome.i18n.getUILanguage();
+        if (ui) return ui.toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en';
+      }
+      if (scope && scope.navigator && typeof scope.navigator.language === 'string') {
+        return scope.navigator.language.toLowerCase().indexOf('ja') === 0 ? 'ja' : 'en';
+      }
+    } catch (err) {
+    }
+    return 'ja';
+  }
+
+  function format(template, params) {
+    if (!params) return template;
+    return String(template).replace(/\{(\w+)\}/g, (match, key) => {
+      const value = params[key];
+      return value === undefined || value === null ? match : String(value);
+    });
+  }
+
+  function t(key, params, lang) {
+    const language = lang || detectLanguage(typeof globalThis !== 'undefined' ? globalThis : {});
+    const table = dictionaries[language] || dictionaries.ja;
+    const template = table[key] !== undefined ? table[key] : dictionaries.ja[key];
+    if (template === undefined) return key;
+    return format(template, params);
+  }
+
+  function compose(options) {
+    const opts = options || {};
+    const kind = opts.kind;
+    const lang = opts.lang;
+    const session = typeof opts.sessionName === 'string' && opts.sessionName.trim()
+      ? opts.sessionName.trim()
+      : t('notify.sessionFallback', null, lang);
+    const count = typeof opts.count === 'number' && opts.count > 1 ? opts.count : 1;
+
+    if (count > 1 && (kind === 'reply' || kind === 'background')) {
+      return {
+        title: t('notify.aggregate.title', { kind: t('kind.' + kind, null, lang), n: count }, lang),
+        body: t('notify.aggregate.body', { session }, lang)
+      };
+    }
+    if (kind === 'approval') {
+      const typeLabel = opts.approvalType || t('notify.unknownType', null, lang);
+      return {
+        title: t('notify.approval.title', null, lang),
+        body: t('notify.approval.body', { session, type: typeLabel }, lang)
+      };
+    }
+    if (kind === 'failure') {
+      const reason = t('reason.' + (opts.failureCode || 'refusal'), null, lang);
+      return {
+        title: t('notify.failure.title', { reason }, lang),
+        body: t('notify.failure.body', { session }, lang)
+      };
+    }
+    return {
+      title: t('notify.' + kind + '.title', null, lang),
+      body: t('notify.' + kind + '.body', { session }, lang)
+    };
+  }
+
+  Muse.i18n = { dictionaries, t, compose, detectLanguage, format };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,0 +1,367 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSandbox, createFakeChrome, h, SHARED_FILES } = require('./harness');
+const { buildMuseDom } = require('./fixtures/muse-dom');
+
+const CONTENT_FILES = SHARED_FILES.concat(['src/content/content.js']);
+
+function loadContent(doc, options) {
+  const opts = options || {};
+  const chromeMessages = [];
+  const fake = createFakeChrome({
+    onRuntimeMessage: (message) => {
+      chromeMessages.push(message);
+      return opts.onRuntimeMessage ? opts.onRuntimeMessage(message) : { ok: true };
+    }
+  });
+  const sent = [];
+  const windowListeners = {};
+  const fakeWindow = {
+    location: { origin: 'https://muse.ai', pathname: doc.location.pathname },
+    addEventListener(type, handler) {
+      if (!windowListeners[type]) windowListeners[type] = [];
+      windowListeners[type].push(handler);
+    },
+    postMessage(message) { sent.push(message); },
+    MutationObserver: class MutationObserver {
+      constructor() {}
+      observe() {}
+      disconnect() {}
+    }
+  };
+  const sandbox = createSandbox({ document: doc, window: fakeWindow, files: CONTENT_FILES });
+  sandbox.chrome = fake.chrome;
+  const config = sandbox.Muse.config;
+  if (opts.contentPollMs) config.driving.contentPollMs = opts.contentPollMs;
+  const runtime = sandbox.Muse.content.createRuntime({
+    document: doc,
+    window: fakeWindow,
+    chrome: fake.chrome,
+    now: () => clock.value,
+    config
+  });
+  const clock = { value: 1_000_000 };
+  return {
+    Muse: sandbox.Muse,
+    runtime,
+    chrome: fake.chrome,
+    fake,
+    sent,
+    chromeMessages,
+    windowListeners,
+    clock,
+    dispatchWindow(type, event) {
+      for (const handler of windowListeners[type] || []) handler(event);
+    }
+  };
+}
+
+test('returns only allow-listed snapshot fields (REQ-0.7)', () => {
+  const doc = buildMuseDom({});
+  const ctx = loadContent(doc);
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.type, 'dom-snapshot');
+  assert.equal(snap.conversationId, 'conv-alpha-123');
+  assert.equal(snap.hasLog, true);
+  assert.equal(snap.stopActive, 0);
+  assert.equal(snap.rows.length, 3);
+  assert.equal(snap.healthCode, 'ok');
+  const json = JSON.stringify(snap);
+  assert.equal(json.includes('make an image'), false);
+  assert.equal(json.includes('here you go'), false);
+  assert.equal(json.includes('Alpha chat'), false);
+  assert.ok(snap.messages.lastAssistantHash);
+});
+
+test('paints the sidebar with CSS attributes without changing row textContent (REQ-4.3)', () => {
+  const doc = buildMuseDom({});
+  const ctx = loadContent(doc);
+  const before = doc.rows.children[0].textContent;
+
+  ctx.runtime.learnThreadNames();
+  ctx.clock.value += 1500;
+  ctx.runtime.learnThreadNames();
+
+  ctx.runtime.applySidebarStates({ 'conv-alpha-123': 'waiting' });
+  const activeRow = doc.rows.children[0];
+  assert.equal(activeRow.getAttribute('data-muse-ext-state'), 'waiting');
+  assert.equal(activeRow.getAttribute('data-muse-ext-conversation-id'), 'conv-alpha-123');
+  assert.equal(activeRow.textContent, before, 'textContent は変更しない');
+
+  const duplicateRow = doc.rows.children[2];
+  assert.equal(duplicateRow.getAttribute('data-muse-ext-ambiguous'), '1');
+  assert.equal(duplicateRow.getAttribute('data-muse-ext-state'), null);
+
+  ctx.runtime.applySidebarStates({ 'conv-alpha-123': 'idle' });
+  assert.equal(activeRow.getAttribute('data-muse-ext-state'), null);
+
+  const styles = doc.querySelectorAll('#muse-ext-style');
+  assert.equal(styles.length, 1);
+  assert.ok(styles[0].textContent.includes('::after'));
+  assert.ok(styles[0].textContent.includes('running'));
+  assert.ok(styles[0].textContent.includes('waiting'));
+  assert.ok(styles[0].textContent.includes('done-unread'));
+});
+
+test('resolves inactive row states from learned row names (REQ-4.2)', () => {
+  const doc = buildMuseDom({ rowNames: ['Alpha chat', 'Beta chat'] });
+  const ctx = loadContent(doc);
+  ctx.runtime.learnThreadNames();
+  ctx.clock.value += 1500;
+  ctx.runtime.learnThreadNames();
+  const stored = ctx.fake.storage.local._data();
+  assert.equal(stored.threadNameMap['Alpha chat'], 'conv-alpha-123');
+
+  ctx.runtime.runtime.learnedNames = { 'Alpha chat': 'conv-alpha-123', 'Beta chat': 'conv-beta-456' };
+  ctx.runtime.applySidebarStates({ 'conv-alpha-123': 'running', 'conv-beta-456': 'done-unread' });
+  assert.equal(doc.rows.children[0].getAttribute('data-muse-ext-state'), 'running');
+  assert.equal(doc.rows.children[1].getAttribute('data-muse-ext-state'), 'done-unread');
+});
+
+test('captures the baseline on run start and exposes the armed flag (REQ-2.1)', () => {
+  const doc = buildMuseDom({ stopButtons: ['active'], messages: [{ id: 'm0', role: 'user', text: 'hi' }] });
+  const ctx = loadContent(doc);
+  const first = ctx.runtime.snapshot();
+  assert.equal(first.stopActive, 1);
+  assert.equal(first.runArmed, true);
+  assert.equal(ctx.runtime.runtime.runBaseline.messageIds.length, 1);
+
+  const composer = doc.querySelector('[data-hatch-composer-root]');
+  const stop = doc.querySelector('[data-testid="hatch-composer-stop-button"]');
+  stop.parentElement.removeChild(stop);
+  const message = h('div', { 'data-message-item': 'true', 'data-message-id': 'm1', 'data-message-role': 'assistant' }, ['done']);
+  doc.log.appendChild(message);
+  ctx.runtime.snapshot();
+  ctx.clock.value += 3000;
+  const second = ctx.runtime.snapshot();
+  assert.equal(second.stopActive, 0);
+  assert.equal(second.runArmed, true);
+  assert.equal(second.messages.lastAssistantId, 'm1');
+  assert.ok(second.messages.textStableMs >= 3000);
+  void composer;
+});
+
+test('captures and records a user Stop (REQ-2.3)', () => {
+  const doc = buildMuseDom({ stopButtons: ['active'] });
+  const ctx = loadContent(doc);
+  const stop = doc.querySelector('[data-testid="hatch-composer-stop-button"]');
+  ctx.runtime.onUserStopClick({ type: 'click', target: stop });
+  assert.equal(ctx.runtime.runtime.userStopSeq, 1);
+  const userStopMessage = ctx.chromeMessages.find((message) => message.type === 'user-stop');
+  assert.ok(userStopMessage, 'user-stop を SW へ送る');
+  assert.equal(userStopMessage.seq, 1);
+});
+
+test('classifies failure only from scoped surfaces and sends codes only (REQ-2.11 / REQ-0.7)', () => {
+  const doc = buildMuseDom({ errorNoticeText: 'You are out of credits' });
+  const ctx = loadContent(doc);
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.failure.code, 'quota');
+  assert.equal(JSON.stringify(snap).includes('out of credits'), false);
+});
+
+test('detects new media and readiness, and marks multiple candidates undetermined (REQ-3.14 / REQ-3.17)', () => {
+  const doc = buildMuseDom({
+    stopButtons: ['active'],
+    messages: [
+      { id: 'm0', role: 'user', text: 'draw' },
+      { id: 'm1', role: 'assistant', text: '', media: [{ type: 'image', src: 'https://cdn/old.png' }] }
+    ]
+  });
+  const ctx = loadContent(doc);
+  ctx.runtime.snapshot();
+  const stopped = doc.querySelector('[data-testid="hatch-composer-stop-button"]');
+  stopped.parentElement.removeChild(stopped);
+
+  ctx.clock.value += 5000;
+  let snap = ctx.runtime.snapshot();
+  assert.equal(snap.media.candidates, 0);
+  assert.equal(snap.media.readyAll, false);
+
+  const wrapper = h('div', { 'data-testid': 'hatch-chat-attachment-presentation-image' });
+  const img = h('img', { src: 'https://cdn/new.png' });
+  img.complete = true;
+  img.naturalWidth = 512;
+  img.naturalHeight = 512;
+  wrapper.appendChild(img);
+  const item = h('div', { 'data-message-item': 'true', 'data-message-id': 'm2', 'data-message-role': 'assistant' });
+  item.appendChild(wrapper);
+  doc.log.appendChild(item);
+  ctx.clock.value += 2000;
+  snap = ctx.runtime.snapshot();
+  assert.equal(snap.media.candidates, 1);
+  assert.equal(snap.media.readyAll, true);
+
+  const wrapper2 = h('div', { 'data-testid': 'hatch-chat-attachment-presentation-image' });
+  const img2 = h('img', { src: 'https://cdn/new2.png' });
+  img2.complete = true;
+  img2.naturalWidth = 512;
+  img2.naturalHeight = 512;
+  wrapper2.appendChild(img2);
+  const item2 = h('div', { 'data-message-item': 'true', 'data-message-id': 'm3', 'data-message-role': 'assistant' });
+  item2.appendChild(wrapper2);
+  doc.log.appendChild(item2);
+  snap = ctx.runtime.snapshot();
+  assert.equal(snap.media.ambiguous, 'multiple-media');
+});
+
+test('applies favicon/title visual flags and restores them on visibility (REQ-7.6 / REQ-7.7 / REQ-7.8)', () => {
+  const withFavicon = buildMuseDom({});
+  const link = withFavicon.createElement('link');
+  link.setAttribute('rel', 'icon');
+  link.setAttribute('href', 'https://muse.ai/favicon.ico');
+  withFavicon.head.appendChild(link);
+  const ctx = loadContent(withFavicon);
+  const originalTitle = withFavicon.querySelector('title').textContent;
+
+  ctx.runtime.applyVisualFlag({ on: true, kind: 'done-unread' });
+  const href = link.getAttribute('href');
+  assert.ok(href.indexOf('data:image/svg+xml') === 0);
+  assert.equal(withFavicon.querySelector('title').textContent, originalTitle, 'favicon がある場合は title を触らない');
+
+  ctx.runtime.applyVisualFlag({ on: false });
+  assert.equal(link.getAttribute('href'), 'https://muse.ai/favicon.ico');
+
+  const noFavicon = buildMuseDom({});
+  const ctx2 = loadContent(noFavicon);
+  const titleTextNode = noFavicon.querySelector('title').firstChild;
+  ctx2.runtime.applyVisualFlag({ on: true, kind: 'done-unread' });
+  assert.equal(titleTextNode.nodeValue.indexOf('●'), 0);
+  ctx2.runtime.applyVisualFlag({ on: false });
+  assert.equal(titleTextNode.nodeValue, 'muse.ai');
+});
+
+test('uses MAIN-world wakes only as a debounced re-query trigger (REQ-1.5 / REQ-3.1)', () => {
+  const doc = buildMuseDom({});
+  const ctx = loadContent(doc);
+  ctx.runtime.onPushWake();
+  ctx.runtime.onPushWake();
+  assert.equal(ctx.sent.filter((message) => message.type === 'push-wake').length, 0);
+});
+
+test('handles runtime messages for visibility, sidebar state, and visual flags (REQ-5.15 / REQ-4.6 / REQ-7.6)', () => {
+  const doc = buildMuseDom({});
+  const ctx = loadContent(doc);
+  const replies = [];
+  ctx.runtime.onRuntimeMessage({ type: 'probe-visibility' }, null, (response) => replies.push(response));
+  assert.equal(replies[0].ok, true);
+  assert.equal(replies[0].visibility.visible, true);
+  assert.equal(replies[0].conversationId, 'conv-alpha-123');
+  assert.equal(replies[0].stopActive, 0);
+
+  ctx.runtime.onRuntimeMessage({ type: 'sidebar-states', states: { 'conv-alpha-123': 'running' } }, null, (response) => replies.push(response));
+  assert.equal(doc.rows.children[0].getAttribute('data-muse-ext-state'), 'running');
+
+  ctx.runtime.onRuntimeMessage({ type: 'apply-visual', on: true, kind: 'done-unread' }, null, (response) => replies.push(response));
+  assert.equal(ctx.runtime.runtime.visual.active, true);
+  ctx.runtime.onRuntimeMessage({ type: 'apply-visual', on: false }, null, (response) => replies.push(response));
+  assert.equal(ctx.runtime.runtime.visual.active, false);
+
+  assert.equal(ctx.runtime.onRuntimeMessage({ type: 'unknown' }, null, () => {}), false);
+});
+
+test('sends push-wake after the debounce window (REQ-1.5 / REQ-3.1)', async () => {
+  const doc = buildMuseDom({});
+  const fake = createFakeChrome({ onRuntimeMessage: () => ({ ok: true }) });
+  const messages = [];
+  fake.chrome.runtime.sendMessage = (message, callback) => {
+    messages.push(message);
+    if (callback) callback({ ok: true });
+  };
+  const sandbox = createSandbox({ document: doc, window: { location: { pathname: doc.location.pathname } }, files: CONTENT_FILES });
+  sandbox.chrome = fake.chrome;
+  const config = sandbox.Muse.config;
+  config.driving.pushWakeDebounceMs = 10;
+  const runtime = sandbox.Muse.content.createRuntime({
+    document: doc,
+    window: { location: { origin: 'https://muse.ai' }, addEventListener() {}, MutationObserver: class { observe() {} disconnect() {} } },
+    chrome: fake.chrome,
+    now: () => 1000,
+    config
+  });
+  runtime.onPushWake();
+  runtime.onPushWake();
+  assert.equal(messages.filter((message) => message.type === 'push-wake').length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(messages.filter((message) => message.type === 'push-wake').length, 1, 'デバウンスで 1 回にまとめる');
+});
+
+test('polls only while active and stops after the run ends (REQ-1.5 / REQ-1.10)', async () => {
+  const doc = buildMuseDom({ stopButtons: ['active'] });
+  const ctx = loadContent(doc, { contentPollMs: 10 });
+  const snap = ctx.runtime.snapshot();
+  assert.equal(ctx.runtime.isActiveState(snap), true);
+  ctx.runtime.ensurePolling(true);
+  assert.notEqual(ctx.runtime.runtime.pollTimer, null);
+  const firstCount = ctx.chromeMessages.length;
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  assert.ok(ctx.chromeMessages.length > firstCount, '活動中はポーリングでスナップショットを送る');
+
+  const stop = doc.querySelector('[data-testid="hatch-composer-stop-button"]');
+  stop.parentElement.removeChild(stop);
+  ctx.clock.value += 5000;
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(ctx.runtime.runtime.pollTimer, null);
+  ctx.runtime.stop();
+});
+
+test('includes approval cards and dead-shell detection in the snapshot', () => {
+  const doc = buildMuseDom({ approvalCard: { buttons: ['拒否', '許可'] } });
+  const ctx = loadContent(doc);
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.approvalsDom.length, 1);
+  assert.equal(snap.approvalsDom[0].surface, 'card');
+  assert.equal(snap.approvalsDom[0].hint, 'deny-pair');
+
+  const empty = buildMuseDom({ messages: [], composer: false });
+  empty.body.textContent = '';
+  const ctx2 = loadContent(empty);
+  const snap2 = ctx2.runtime.snapshot();
+  assert.equal(snap2.deadShell, true);
+  assert.equal(snap2.healthCode, 'dead-shell');
+});
+
+test('does not auto-install outside muse.ai (REQ-1.1)', () => {
+  const doc = buildMuseDom({});
+  const sandbox = createSandbox({ document: doc, files: CONTENT_FILES });
+  assert.equal(sandbox.Muse.content.runtime, undefined);
+});
+
+test('marks completion undetermined when the next user message arrives before a result (REQ-3.17)', () => {
+  const doc = buildMuseDom({
+    stopButtons: ['active'],
+    messages: [{ id: 'm0', role: 'user', text: 'first' }, { id: 'm1', role: 'assistant', text: 'partial' }]
+  });
+  const ctx = loadContent(doc);
+  ctx.runtime.snapshot(); // arming（anchor=m0）
+  const stopped = doc.querySelector('[data-testid="hatch-composer-stop-button"]');
+  stopped.parentElement.removeChild(stopped);
+  const nextUser = h('div', { 'data-message-item': 'true', 'data-message-id': 'm2', 'data-message-role': 'user' }, ['second']);
+  doc.log.appendChild(nextUser);
+  ctx.clock.value += 3000;
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.media.nextUserArrived, true);
+  assert.equal(snap.media.ambiguous, 'next-user-message');
+});
+
+test('keeps health ok and counts messages without role/aria-label anchors (P-9)', () => {
+  const doc = buildMuseDom({ omitLogAttributes: true });
+  const ctx = loadContent(doc);
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.messages.count, 2);
+  assert.equal(snap.selectorCounts.messageItems, 2);
+  assert.equal(snap.selectorCounts.logRole, 0);
+  assert.equal(snap.healthCode, 'ok', 'メッセージが取れていれば検出不能にしない');
+});
+
+test('counts message roles and ids for diagnostics (P-9)', () => {
+  const doc = buildMuseDom({ omitLogAttributes: true });
+  const ctx = loadContent(doc);
+  const snap = ctx.runtime.snapshot();
+  assert.equal(snap.messageStats.total, 2);
+  assert.equal(snap.messageStats.withRole, 2);
+  assert.equal(snap.messageStats.user, 1);
+  assert.equal(snap.messageStats.assistant, 1);
+  assert.equal(snap.messageStats.withId, 2);
+});
