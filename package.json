@@ -1,17 +1,17 @@
 {
-  "name": "muse-ai-extension",
+  "name": "muse-ai-notify",
   "version": "1.0.1",
   "private": true,
   "description": "Unofficial Chrome extension that adds completion notifications and a sidebar status view to muse.ai.",
   "license": "MIT",
   "author": "wai55555",
-  "homepage": "https://github.com/wai55555/muse-ai-extension#readme",
+  "homepage": "https://github.com/wai55555/muse-ai-notify#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wai55555/muse-ai-extension.git"
+    "url": "git+https://github.com/wai55555/muse-ai-notify.git"
   },
   "bugs": {
-    "url": "https://github.com/wai55555/muse-ai-extension/issues"
+    "url": "https://github.com/wai55555/muse-ai-notify/issues"
   },
   "keywords": [
     "chrome-extension",

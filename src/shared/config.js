@@ -54,7 +54,7 @@
       pushEvents: ['approvals.snapshot', 'task.status'],
       extraPushEvents: ['agent.status', 'activity.updated'],
       messageDoneEvents: ['delta.message_done'],
-      sourceTag: 'muse-ai-extension',
+      sourceTag: 'muse-ai-notify',
       bridgeRouteEnabled: false,
       initRefreshMs: 300000,
       taskRetryMs: 600000

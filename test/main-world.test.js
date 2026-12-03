@@ -151,7 +151,7 @@ const BASE_PAYLOAD = {
   selectors: { chatMessagesAnchor: '[aria-label="Chat messages"]', messageItem: '[data-message-item]' },
   rpc: { approvalRequest: 'egress.approvals', taskRequestCandidates: ['egress.tasks', 'tasks.list'] },
   pushEvents: ['approvals.snapshot', 'task.status'],
-  sourceTag: 'muse-ai-extension',
+  sourceTag: 'muse-ai-notify',
   timeoutMs: 2000
 };
 

@@ -38,4 +38,4 @@ extension does with data.
 - 第三者 SDK・解析・広告・リモートコードはありません。通知音は Web Audio で端末内生成します。
 - アンインストールでローカルデータは削除されます。
 
-Contact: open an issue at <https://github.com/wai55555/muse-ai-extension/issues>.
+Contact: open an issue at <https://github.com/wai55555/muse-ai-notify/issues>.

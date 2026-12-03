@@ -36,6 +36,6 @@ Productivity
 
 ## サポート
 
-- ホームページ: https://github.com/wai55555/muse-ai-extension
-- Issues: https://github.com/wai55555/muse-ai-extension/issues
-- プライバシーポリシー: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+- ホームページ: https://github.com/wai55555/muse-ai-notify
+- Issues: https://github.com/wai55555/muse-ai-notify/issues
+- プライバシーポリシー: https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md

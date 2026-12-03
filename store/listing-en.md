@@ -36,6 +36,6 @@ English, Japanese
 
 ## Support
 
-- Homepage: https://github.com/wai55555/muse-ai-extension
-- Issues: https://github.com/wai55555/muse-ai-extension/issues
-- Privacy policy: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+- Homepage: https://github.com/wai55555/muse-ai-notify
+- Issues: https://github.com/wai55555/muse-ai-notify/issues
+- Privacy policy: https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md

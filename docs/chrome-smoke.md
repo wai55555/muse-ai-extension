@@ -25,7 +25,7 @@ chrome.exe --headless=new --disable-gpu --no-first-run --no-default-browser-chec
 2. DevTools プロトコルで拡張を読み込む（`/json/version` の `webSocketDebuggerUrl` へ接続）:
 
 ```json
-{"id":1,"method":"Extensions.loadUnpacked","params":{"path":"C:\\github\\muse-ai-extension"}}
+{"id":1,"method":"Extensions.loadUnpacked","params":{"path":"C:\\github\\muse-ai-notify"}}
 ```
 
 3. ページを開く。ネットワークに出さず fixture を使う場合は、ページターゲットで

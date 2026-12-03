@@ -45,7 +45,7 @@ Thumbs.db
 # Internal notes
 # The specification is tracked; the research memo and working plans are not.
 doc/*
-!doc/muse-ai-extension-v1-spec.md
+!doc/muse-ai-notify-v1-spec.md
 docs/repo-publication-plan.md
 
 # Generated test fixture (regenerate with `node tools/make_fixture_html.js`)

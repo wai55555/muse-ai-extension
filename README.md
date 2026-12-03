@@ -1,6 +1,6 @@
 # Muse Notify (unofficial)
 
-[![test](https://github.com/wai55555/muse-ai-extension/actions/workflows/test.yml/badge.svg)](https://github.com/wai55555/muse-ai-extension/actions/workflows/test.yml)
+[![test](https://github.com/wai55555/muse-ai-notify/actions/workflows/test.yml/badge.svg)](https://github.com/wai55555/muse-ai-notify/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Manifest V3](https://img.shields.io/badge/manifest-v3-informational)
 
@@ -110,7 +110,7 @@ doc/                          the v1 specification (Japanese)
 
 Design rationale for every requirement lives in
 [docs/requirements-traceability.md](docs/requirements-traceability.md) and the
-[v1 specification](doc/muse-ai-extension-v1-spec.md) (Japanese).
+[v1 specification](doc/muse-ai-notify-v1-spec.md) (Japanese).
 
 ## Chrome Web Store
 
@@ -138,7 +138,7 @@ muse.ai の使い勝手を上げる**非公式**の Chrome 拡張（Manifest V3�
 タブをリロードしない方針、権限は `storage` / `scripting` / `alarms` / `notifications` /
 `offscreen` と `https://muse.ai/*` のみです。詳細は
 [docs/requirements-traceability.md](docs/requirements-traceability.md) と仕様書
-[doc/muse-ai-extension-v1-spec.md](doc/muse-ai-extension-v1-spec.md) を参照してください。
+[doc/muse-ai-notify-v1-spec.md](doc/muse-ai-notify-v1-spec.md) を参照してください。
 
 インストールは `chrome://extensions` → デベロッパーモード → 「パッケージ化されていない拡張を
 読み込む」でこのリポジトリを指定します（Chrome 116 以上、ビルド不要）。

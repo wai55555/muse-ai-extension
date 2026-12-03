@@ -33,7 +33,7 @@ Chrome's `--screenshot --window-size` (see `docs/chrome-smoke.md` for the CDP se
 Include only the runtime files:
 
 ```bash
-zip -r muse-notify-1.0.0.zip manifest.json src icons
+zip -r muse-notify-1.0.1.zip manifest.json src icons
 ```
 
 `test/`, `docs/`, `store/`, `tools/`, `doc/`, and `.github/` are not part of the package.

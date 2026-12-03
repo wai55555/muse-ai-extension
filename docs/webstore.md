@@ -34,7 +34,7 @@
 - [ ] Phase 0 プローブを実機で実行し、`provider` / `collectMessages` / `stop` /
       `approval` の実測を `docs/phase0-probes.md` に記録（審査時の動作説明に使う）。
 - [x] ストア用のサポート URL（GitHub Issues）とプライバシーポリシー URL
-      （`https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md`）を用意。
+      （`https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md`）を用意。
 - [ ] デベロッパーアカウント（$5）と本人確認を完了。
 
 ### 推奨
@@ -203,5 +203,5 @@
 ZIP 作成例:
 
 ```bash
-zip -r muse-notify-1.0.0.zip manifest.json src icons
+zip -r muse-notify-1.0.1.zip manifest.json src icons
 ```

@@ -9,7 +9,7 @@
 ## Reporting a vulnerability
 
 Please report security issues privately through GitHub's
-[private vulnerability reporting](https://github.com/wai55555/muse-ai-extension/security/advisories/new)
+[private vulnerability reporting](https://github.com/wai55555/muse-ai-notify/security/advisories/new)
 instead of a public issue. Include the extension version, Chrome version, and reproduction
 steps. Do not include conversation content or account credentials.
 

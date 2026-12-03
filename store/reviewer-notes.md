@@ -69,7 +69,7 @@ No `tabs`, `unlimitedStorage`, `debugger`, `cookies`, `webRequest`, or activeTab
 - Storage: local only (`chrome.storage`, IndexedDB). Removed on uninstall.
 - Remote code: **none**. No eval, no remote scripts, no WebSocket client.
 
-Privacy policy: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+Privacy policy: https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md
 
 ### Known limitations
 
@@ -81,7 +81,7 @@ Privacy policy: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.
 
 ### Contact
 
-https://github.com/wai55555/muse-ai-extension/issues
+https://github.com/wai55555/muse-ai-notify/issues
 
 ---
 
@@ -143,7 +143,7 @@ popup は検出異常（`selector-missing`）を表示し、バッジが「!」�
 - 保存: ブラウザ内のみ（`chrome.storage` / IndexedDB）。アンインストールで削除。
 - リモートコード: **なし**（eval・リモートスクリプト・WebSocket クライアントなし）
 
-プライバシーポリシー: https://github.com/wai55555/muse-ai-extension/blob/main/PRIVACY.md
+プライバシーポリシー: https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md
 
 ### 既知の制限
 
@@ -155,4 +155,4 @@ popup は検出異常（`selector-missing`）を表示し、バッジが「!」�
 
 ### 連絡先
 
-https://github.com/wai55555/muse-ai-extension/issues
+https://github.com/wai55555/muse-ai-notify/issues

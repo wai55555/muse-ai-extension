@@ -5,7 +5,7 @@ Muse Notify is an unofficial Chrome extension for muse.ai. Contributions are wel
 ## Project language policy
 
 - **Code, comments, JSDoc, test names, commit messages, and the README:** English.
-- **`docs/` and `doc/muse-ai-extension-v1-spec.md`:** Japanese (kept as the design record).
+- **`docs/` and `doc/muse-ai-notify-v1-spec.md`:** Japanese (kept as the design record).
 - **User-facing strings:** localized in `src/shared/i18n.js` (Japanese and English). The popup
   follows the browser language (`ja*` → Japanese, otherwise English); notification copy does the
   same. `selectors.js` keeps Japanese approval vocabularies because they match the page.

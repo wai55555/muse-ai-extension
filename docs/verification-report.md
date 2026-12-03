@@ -1,6 +1,6 @@
 # 実装検証レポート（v1）
 
-仕様書 `doc/muse-ai-extension-v1-spec.md` に対する実装の検証結果。自動検証は
+仕様書 `doc/muse-ai-notify-v1-spec.md` に対する実装の検証結果。自動検証は
 `npm test` / `npm run test:coverage` で再現できる。
 
 ## 1. 自動テスト
