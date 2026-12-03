@@ -202,3 +202,38 @@ test('failure codes do not carry into a new generation (REQ-2.9)', () => {
   assert.equal(result.session.failure, null);
   assert.equal(Muse.stateMachine.displayState(result.session), 'running');
 });
+
+test('expire-run silently clears a run past the busy limit (no failure, no notification)', () => {
+  const Muse = load();
+  const limit = 30 * 60 * 1000;
+  let result = Muse.stateMachine.reduce(Muse.stateMachine.createSession('c1'), {
+    type: 'run-start', at: 1_000_000, kind: 'reply'
+  }, Muse.config);
+  result = Muse.stateMachine.reduce(result.session, {
+    type: 'undetermined', at: 1_000_500, reason: 'multiple-media'
+  }, Muse.config);
+  result = Muse.stateMachine.reduce(result.session, {
+    type: 'expire-run', at: 1_000_000 + limit + 1, limitMs: limit
+  }, Muse.config);
+  assert.equal(result.session.run, null);
+  assert.equal(result.session.armed, false);
+  assert.equal(result.session.undetermined, null);
+  assert.equal(result.session.failure, null, 'silent expiry does not create a stalled failure');
+  assert.equal(result.effects.some((effect) => effect.type === 'notify'), false);
+  assert.equal(Muse.stateMachine.displayState(result.session), 'idle');
+});
+
+test('expire-run leaves a run within the busy limit untouched', () => {
+  const Muse = load();
+  const limit = 30 * 60 * 1000;
+  let result = Muse.stateMachine.reduce(Muse.stateMachine.createSession('c1'), {
+    type: 'run-start', at: 1_000_000, kind: 'reply'
+  }, Muse.config);
+  result = Muse.stateMachine.reduce(result.session, {
+    type: 'expire-run', at: 1_000_000 + limit, limitMs: limit
+  }, Muse.config);
+  assert.notEqual(result.session.run, null);
+  assert.equal(result.session.armed, true);
+  assert.equal(Muse.stateMachine.displayState(result.session), 'running');
+  assert.equal(result.effects.length, 0);
+});

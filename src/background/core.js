@@ -45,6 +45,7 @@
       tabFailures: {},
       reinjectAt: {},
       reinjectError: null,
+      notificationErrors: [],
       tabVisual: {},
       rpcTaskRunningSince: {},
       undiscardableTabs: {},
@@ -155,6 +156,13 @@
         }
         try {
           chromeApi.notifications.create(id, options, (createdId) => {
+            // Reading lastError here prevents "Unchecked runtime.lastError" and lets the
+            // caller record a failed notification instead of pretending it was shown.
+            const lastError = chromeApi.runtime && chromeApi.runtime.lastError;
+            if (lastError) {
+              resolve(null);
+              return;
+            }
             resolve(createdId || id);
           });
         } catch (err) {
@@ -505,6 +513,17 @@
       });
     }
 
+    function assetUrl(path) {
+      if (chromeApi.runtime && typeof chromeApi.runtime.getURL === 'function') {
+        try {
+          return chromeApi.runtime.getURL(path);
+        } catch (err) {
+          return path;
+        }
+      }
+      return path;
+    }
+
     async function emitNotification(input) {
       const typeCfg = Muse.settings.typeSettings(memory.settings, input.kind);
       const id = Muse.notifier.notificationId(input.tabId, input.kind, input.eventId);
@@ -522,7 +541,9 @@
       const icons = Muse.notifier.iconFor(input.kind);
       const options = {
         type: 'basic',
-        iconUrl: icons['128'],
+        // A relative iconUrl fails in Chrome ("Unable to download all specified images");
+        // notifications require an absolute extension URL.
+        iconUrl: assetUrl(icons['128']),
         title: text.title,
         message: text.body,
         priority,
@@ -542,6 +563,10 @@
       const results = await Promise.allSettled([soundPromise, balloonPromise]);
       const soundResult = results[0].status === 'fulfilled' ? results[0].value : null;
       const balloonResult = results[1].status === 'fulfilled' ? results[1].value : null;
+      if (input.balloon && !balloonResult) {
+        memory.notificationErrors.unshift({ at: now(), kind: input.kind, reason: 'create-failed' });
+        if (memory.notificationErrors.length > 10) memory.notificationErrors.length = 10;
+      }
 
       if (soundResult) {
         memory.playbackLog.unshift({
@@ -1384,6 +1409,7 @@
         await handleSnapshot(entry.tabId, entry.snapshot);
       }
 
+      await expireStaleRuns();
       await expireMuteIfNeeded();
       flushStaleAggregations();
       await refreshUi();
@@ -1457,6 +1483,18 @@
         alarmCreate('mute-expiry', { when: mute.until });
       } else {
         alarmClear('mute-expiry');
+      }
+    }
+
+    async function expireStaleRuns() {
+      const limit = cfg.reply.busyUpperBoundMs;
+      const at = now();
+      for (const conversationId of Object.keys(memory.journal.sessions)) {
+        const session = memory.journal.sessions[conversationId];
+        if (!session.run) continue;
+        const startedAt = typeof session.run.startedAt === 'number' ? session.run.startedAt : 0;
+        if (at - startedAt <= limit) continue;
+        await applyEvent(conversationId, { type: 'expire-run', at, limitMs: limit, conversationId });
       }
     }
 
@@ -1609,6 +1647,7 @@
         }),
         playback: memory.playbackLog,
         suppressed: memory.suppressLog,
+        notificationErrors: memory.notificationErrors.slice(0, 5),
         reinject: {
           at: Object.keys(memory.reinjectAt).map((tabId) => ({ tabId: Number(tabId), at: memory.reinjectAt[tabId] })),
           lastErrorLength: memory.reinjectError

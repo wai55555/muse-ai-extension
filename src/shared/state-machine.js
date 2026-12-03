@@ -316,6 +316,16 @@
         }
         break;
       }
+      case 'expire-run': {
+        const limit = typeof evt.limitMs === 'number' ? evt.limitMs : 0;
+        if (next.run && (at - (next.run.startedAt || 0)) > limit) {
+          next.run = null;
+          next.undetermined = null;
+          next.armed = false;
+          effects = [{ type: 'display' }];
+        }
+        break;
+      }
       default:
         effects = [];
     }

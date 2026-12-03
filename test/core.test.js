@@ -61,6 +61,7 @@ function setup(options) {
     session: opts.session,
     scriptResults: opts.scriptResults || [],
     offscreenFails: opts.offscreenFails,
+    notificationError: opts.notificationError,
     onTabMessage: (tabId, message) => {
       tabMessages.push({ tabId, message });
       if (opts.tabMessage) return opts.tabMessage(tabId, message);
@@ -960,4 +961,72 @@ test('detects approvals through the React Query bridge when the provider is unav
   const injectionsAfterFirst = ctx.fake.created.injected.length;
   await ctx.scan();
   assert.equal(ctx.fake.created.injected.length, injectionsAfterFirst + 1);
+});
+
+test('scan silently expires stale runs for conversations no tab is displaying', async () => {
+  const start = 1_000_000;
+  const staleRun = {
+    conversationId: 'ghost',
+    baseline: { messageIds: [], mediaSigs: [], at: 1 },
+    armed: true,
+    run: { startedAt: start, kinds: ['reply'], parkedMs: 0, parkedAt: null, stopSeqAtStart: 0 },
+    pendingApprovals: [],
+    unread: false,
+    failure: null,
+    undetermined: { reason: 'multiple-media', at: start + 1000 },
+    lastEventAt: start
+  };
+  const ctx = setup({
+    tabs: [],
+    local: {
+      sessionJournal: { version: 1, seen: {}, attribution: {}, sessions: { ghost: staleRun } }
+    }
+  });
+  await ctx.core.init();
+  assert.notEqual(ctx.core.memory.journal.sessions.ghost.run, null, 'run is kept at load time');
+
+  ctx.clock.value = start + 31 * 60 * 1000;
+  await ctx.core.applyEvent('fresh', { type: 'run-start', at: ctx.clock.value, kind: 'reply', conversationId: 'fresh' });
+  await ctx.scan();
+
+  const ghost = ctx.core.memory.journal.sessions.ghost;
+  const fresh = ctx.core.memory.journal.sessions.fresh;
+  assert.equal(ghost.run, null, 'stale run is expired by scan');
+  assert.equal(ghost.armed, false);
+  assert.equal(ghost.undetermined, null);
+  assert.equal(ghost.failure, null, 'expiry is silent (no stalled failure)');
+  assert.notEqual(fresh.run, null, 'a run within the limit is kept');
+  assert.equal(ctx.notificationCreates.length, 0);
+  assert.equal(ctx.audioCalls.length, 0);
+  assert.equal(ctx.core.memory.suppressLog.length, 0);
+});
+
+test('notification icons use an absolute extension URL', async () => {
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-icon' }]), TASKS_MISSING]
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  const created = ctx.notificationCreates[0];
+  assert.ok(created);
+  assert.ok(created.options.iconUrl.indexOf('chrome-extension://test/') === 0, created.options.iconUrl);
+  assert.ok(created.options.iconUrl.indexOf('icons/icon-approval-128.png') !== -1);
+});
+
+test('a failed notification creation is consumed and recorded, not shown as sent', async () => {
+  const ctx = setup({
+    config: { notification: { aggregateWindowMs: 0 } },
+    scriptResults: [INIT_OK, approvals([{ id: 'ap-fail' }]), TASKS_MISSING],
+    notificationError: 'Unable to download all specified images.'
+  });
+  ctx.tabSnapshots[1] = snapshot({});
+  await ctx.scan();
+  assert.equal(ctx.notificationCreates.length, 1, 'creation was attempted');
+  assert.equal(Object.keys(ctx.fake.created.notifications).length, 0, 'nothing was actually shown');
+  assert.equal(Object.keys(ctx.core.memory.notificationMap).length, 0, 'failed notification is not recorded as shown');
+  assert.equal(ctx.core.memory.notificationErrors.length, 1);
+  assert.equal(ctx.core.memory.notificationErrors[0].reason, 'create-failed');
+  const diagnostics = ctx.core.buildDiagnostics();
+  assert.equal(diagnostics.notificationErrors.length, 1);
 });

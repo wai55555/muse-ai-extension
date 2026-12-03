@@ -7,8 +7,8 @@
 
 ```
 $ npm test
-# tests 157
-# pass 157
+# tests 162
+# pass 162
 # fail 0
 ```
 
@@ -32,7 +32,7 @@ $ npm test
 
 ```
 $ npm run test:coverage
-# all files | 91.82 | 75.56 | 87.89 |
+# all files | 91.86 | 75.65 | 88.00 |
 ```
 
 （行 / 分岐 / 関数）。MAIN world 関数は「関数本体だけを隔離した文脈」でも評価しており、
@@ -92,6 +92,19 @@ document を `test/fixtures/muse-page.html` に差し替えて主要経路を実
 - 再起動時に、busy 上限を超えた古い実行と 1 時間より前の失敗コードを捨てる（表示の陳腐化防止）
 - 実ページでアンカーが無い場合のフォールバック（`[data-message-item]`）と、Provider 不可時の
   bridge（React Query）承認経路を追加（P-9 / P-5 の実測に基づく）
+
+## 4.2 1.0.1 の修正
+
+- **サイドバーの稼働中 ● が消えない**: 表示中でない会話の `run` は完了判定が届かず残っていた。
+  `state-machine` に `expire-run` を追加し、`scan`（30 秒アラーム）で全セッションの
+  `busyUpperBoundMs`（30 分）超過 run を**無音で**失効させる（stalled 通知は出さない）。
+  テスト +3。
+- **通知アイコン `Unable to download all specified images.`**: `iconUrl` が相対パスだと
+  Chrome が取得できない（実 Chrome で再現）。`chrome.runtime.getURL()` の絶対 URL に変更し、
+  `notifications.create` の `lastError` を消費。失敗は `notificationErrors` として診断に記録。
+  テスト +2。
+
+実測: 実 Chrome の `runTest('reply')` で `balloonCreated: true` / `notificationErrors: []`。
 
 ## 5. 残る外部作業（実装では代替できないもの）
 

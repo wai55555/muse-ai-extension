@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Muse Notify (Unofficial)",
   "short_name": "Muse Notify",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Unofficial muse.ai helper: sound and desktop notifications for replies, approvals, and background tasks, plus sidebar status.",
   "minimum_chrome_version": "116",
   "permissions": [

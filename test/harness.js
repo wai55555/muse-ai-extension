@@ -519,6 +519,12 @@ function createFakeChrome(options) {
     },
     notifications: {
       create(id, notificationOptions, callback) {
+        if (opts.notificationError) {
+          chrome.runtime.lastError = { message: opts.notificationError };
+          if (callback) callback(undefined);
+          chrome.runtime.lastError = null;
+          return;
+        }
         created.notifications[id] = notificationOptions;
         if (callback) callback(id);
       },
