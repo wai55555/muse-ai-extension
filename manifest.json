@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Muse Notify (Unofficial)",
-  "short_name": "Muse Notify",
-  "version": "1.0.1",
-  "description": "Unofficial muse.ai helper: sound and desktop notifications for replies, approvals, and background tasks, plus sidebar status.",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "1.0.2",
+  "description": "__MSG_extDescription__",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
@@ -40,7 +40,7 @@
   ],
   "action": {
     "default_popup": "src/popup/popup.html",
-    "default_title": "muse.ai 通知・状態表示",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",
@@ -60,8 +60,9 @@
         "default": "Ctrl+Shift+M",
         "mac": "Command+Shift+M"
       },
-      "description": "一時ミュート（15分）をトグル"
+      "description": "__MSG_commandToggleMute__"
     }
   },
-  "homepage_url": "https://github.com/wai55555/muse-ai-notify"
+  "homepage_url": "https://github.com/wai55555/muse-ai-notify",
+  "default_locale": "en"
 }

@@ -9,7 +9,7 @@ file). Both languages say the same thing.
 
 ### What the extension does
 
-Muse Notify (Unofficial) v1.0.1 adds completion notifications and a sidebar status view to
+Muse Notify (Unofficial) v1.0.2 adds completion notifications and a sidebar status view to
 muse.ai. It observes the muse.ai tab the user already has open, read-only, and reports reply
 completion, approval requests, and background-task completion through local sound, desktop
 notifications, a toolbar badge, and a sidebar marker.
@@ -89,7 +89,7 @@ https://github.com/wai55555/muse-ai-notify/issues
 
 ### 拡張の目的
 
-Muse Notify (Unofficial) v1.0.1 は、muse.ai に完了通知とサイドバー状態表示を追加します。
+Muse Notify (Unofficial) v1.0.2 は、muse.ai に完了通知とサイドバー状態表示を追加します。
 ユーザーが既に開いている muse.ai のタブを**読み取り専用**で観測し、返信完了・承認リクエスト・
 背景作業の完了を、ローカルの音・デスクトップ通知・ツールバーバッジ・サイドバーのマーカーで
 知らせます。

@@ -7,8 +7,8 @@
 
 ```
 $ npm test
-# tests 162
-# pass 162
+# tests 163
+# pass 163
 # fail 0
 ```
 
@@ -32,7 +32,7 @@ $ npm test
 
 ```
 $ npm run test:coverage
-# all files | 91.86 | 75.65 | 88.00 |
+# all files | 91.89 | 75.64 | 87.94 |
 ```
 
 （行 / 分岐 / 関数）。MAIN world 関数は「関数本体だけを隔離した文脈」でも評価しており、
@@ -105,6 +105,16 @@ document を `test/fixtures/muse-page.html` に差し替えて主要経路を実
   テスト +2。
 
 実測: 実 Chrome の `runTest('reply')` で `balloonCreated: true` / `notificationErrors: []`。
+
+## 4.3 1.0.2 の変更（Web Store の日英表示）
+
+- `_locales/en/messages.json` / `_locales/ja/messages.json` を追加し、manifest の
+  `name` / `short_name` / `description` / `action.default_title` /
+  `commands.toggle-mute.description` を `__MSG_*__` に変更。`default_locale: en`。
+- Chrome の UI 言語に応じて拡張名と短い説明が切り替わる。Chrome Web Store の
+  **詳細説明**は manifest ではなくダッシュボードの言語別設定（`store/listing-*.md` を貼付）。
+- `chrome --pack-extension` で `_locales` を含む CRX 生成に成功（80.0 KiB）。
+- テスト +1（placeholders の解決・長さ上限・日英文言）。
 
 ## 5. 残る外部作業（実装では代替できないもの）
 

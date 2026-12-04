@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "Muse Notify (Unofficial)",
+    "description": "Extension name shown in Chrome and on the Chrome Web Store."
+  },
+  "extShortName": {
+    "message": "Muse Notify",
+    "description": "Short extension name for space-constrained surfaces."
+  },
+  "extDescription": {
+    "message": "Unofficial muse.ai helper: sound and desktop notifications for replies, approvals, and background tasks, plus sidebar status.",
+    "description": "Short description shown on the Chrome Web Store (132 characters or fewer)."
+  },
+  "actionTitle": {
+    "message": "Muse Notify (Unofficial)",
+    "description": "Toolbar button tooltip."
+  },
+  "commandToggleMute": {
+    "message": "Toggle a 15-minute mute",
+    "description": "Keyboard shortcut description for the mute toggle."
+  }
+}

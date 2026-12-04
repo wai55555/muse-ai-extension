@@ -159,3 +159,43 @@ test('the content-script shared modules exist in the correct order', () => {
   ];
   assert.deepEqual(entry.js, requiredOrder);
 });
+
+test('manifest strings are localized for English and Japanese (_locales)', () => {
+  assert.equal(manifest.default_locale, 'en');
+  assert.equal(manifest.name, '__MSG_extName__');
+  assert.equal(manifest.short_name, '__MSG_extShortName__');
+  assert.equal(manifest.description, '__MSG_extDescription__');
+  assert.equal(manifest.action.default_title, '__MSG_actionTitle__');
+  assert.equal(manifest.commands['toggle-mute'].description, '__MSG_commandToggleMute__');
+
+  const fields = [
+    manifest.name,
+    manifest.short_name,
+    manifest.description,
+    manifest.action.default_title,
+    manifest.commands['toggle-mute'].description
+  ];
+  const messagesByLocale = {};
+  for (const locale of ['en', 'ja']) {
+    const file = path.join(ROOT, '_locales', locale, 'messages.json');
+    assert.ok(fs.existsSync(file), `${locale}/messages.json exists`);
+    const messages = JSON.parse(fs.readFileSync(file, 'utf8'));
+    messagesByLocale[locale] = messages;
+    const resolve = (value) => value.replace(/__MSG_([A-Za-z0-9_@]+)__/g, (match, key) => {
+      const entry = messages[key] || messages[Object.keys(messages).find((name) => name.toLowerCase() === key.toLowerCase())];
+      return entry ? entry.message : match;
+    });
+    for (const field of fields) {
+      const resolved = resolve(field);
+      assert.equal(resolved.indexOf('__MSG_'), -1, `${locale}: unresolved placeholder in ${field}`);
+      assert.ok(resolved.length > 0);
+    }
+    const name = resolve(manifest.name);
+    const description = resolve(manifest.description);
+    assert.ok(name.length <= 45, `${locale}: name within the store limit`);
+    assert.ok(description.length <= 132, `${locale}: description within 132 characters`);
+  }
+  assert.match(messagesByLocale.ja.extDescription.message, /[ぁ-んァ-ヶ一-龠]/, 'Japanese description is Japanese');
+  assert.match(messagesByLocale.en.extDescription.message, /^Unofficial muse\.ai helper/, 'English description present');
+  assert.match(messagesByLocale.ja.extName.message, /非公式/);
+});

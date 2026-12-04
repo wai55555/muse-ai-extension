@@ -1,6 +1,6 @@
 # Chrome Web Store 公開に向けた検討
 
-対象: `Muse Notify`（v1.0.1、Manifest V3、非公式拡張）
+対象: `Muse Notify`（v1.0.2、Manifest V3、非公式拡張）
 最終更新: 2026-11-28
 
 ## 結論（要約）
@@ -10,7 +10,8 @@
   単一目的（muse.ai の完了通知と状態表示）で説明できる。
 - **最大のリスクは名称**。`muse.ai` は第三者の商標であり、拡張名・説明で公式を想起させる形は
   ストア審査で拒否され得る。提出前に **「Muse Notify（非公式）」等への改名**と、
-  「Meta / muse.ai とは無関係」の明記を必須とする（本リポジトリの manifest は開発名のまま）。
+  「Meta / muse.ai とは無関係」の明記を必須とする（本リポジトリは `Muse Notify (Unofficial)`、
+  日本語 UI では `Muse Notify（非公式）`）。
 - **次点のリスクは私的プロトコル依存**。Provider 面・DOM セレクタは予告なく変わり得る。
   審査では「読み取り専用」「承認操作を行わない」「会話内容を送信しない」を説明し、
   検出不能時はバッジ「!」と popup で可視化する設計を提示する。
@@ -35,7 +36,7 @@
       `approval` の実測を `docs/phase0-probes.md` に記録（審査時の動作説明に使う）。
 - [x] ストア用のサポート URL（GitHub Issues）とプライバシーポリシー URL
       （`https://github.com/wai55555/muse-ai-notify/blob/main/PRIVACY.md`）を用意。
-- [ ] デベロッパーアカウント（$5）と本人確認を完了。
+- [x] デベロッパーアカウント（$5）と本人確認を完了（公開済み）。
 
 ### 推奨
 
@@ -43,7 +44,7 @@
 - [ ] 公開範囲は最初 **Unlisted（限定公開）** で審査を通し、動作確認後に Public へ。
 - [ ] スクリーンショット 3〜5 枚（1280×800）: 設定、承認タブ、診断、サイドバー状態。
 - [ ] 小型プロモ画像 440×280、マーキー 1400×560（任意）。
-- [ ] リリースノート（ストアの「新機能」欄）に v1.0.1 の概要を英語で記載
+- [ ] リリースノート（ストアの「新機能」欄）に v1.0.2 の概要を英語で記載
       （GitHub Release は作らない方針だが、ストア欄は別）。
 
 ## 2. 名称・商標の整理
@@ -120,6 +121,27 @@
 >
 > 本拡張は Meta および muse.ai とは無関係です。
 
+### 言語別のストア表示（v1.0.2）
+
+Chrome Web Store の **名前と短い説明** は manifest の `_locales` から、**詳細説明** は
+デベロッパーダッシュボードの言語別設定から表示されます。
+
+- `_locales/en/messages.json` / `_locales/ja/messages.json` を追加し、manifest の
+  `name` / `short_name` / `description` / `action.default_title` /
+  `commands.toggle-mute.description` を `__MSG_*__` に変更済み（`default_locale: en`）。
+- これにより Chrome の UI 言語に応じて拡張名と短い説明が切り替わります。
+  **manifest の変更は新しいパッケージのアップロードが必要**です（v1.0.2）。
+- ストアの **詳細説明を日本語でも出す** には、ダッシュボードで追加します:
+  1. Developer Dashboard → 対象アイテム → **Store listing**
+  2. 言語セレクタ / **Add language** で **Japanese** を追加
+  3. 詳細説明に `store/listing-ja.md` の「詳細説明」本文を貼り付ける（Markdown 記号は除く）
+  4. 英語の詳細説明は既存の `store/listing-en.md` と一致させる
+  5. 保存して審査へ提出
+- アップロード・審査通過後、`https://chromewebstore.google.com/detail/...?...&hl=ja` で
+  日本語の名前・短い説明・詳細説明が表示されることを確認します。ストアの **Languages**
+  にも Japanese が追加されます（manifest の locales 由来）。
+- Chrome Web Store API ではストア掲載文の更新はできないため、この手順は手動です。
+
 ### カテゴリ・言語
 
 - Category: **Productivity**（または Tools）
@@ -193,15 +215,15 @@
 
 1. 名称変更と文案確定（§1〜§4）。
 2. `npm test` / `npm run test:coverage` / Chrome での手動確認。
-3. ZIP 作成: リポジトリ直下から `manifest.json`, `src/`, `icons/` のみを含める
-   （`test/`, `docs/`, `tools/`, `doc/`, `.github/` は不要）。
+3. ZIP 作成: リポジトリ直下から `manifest.json`, `src/`, `icons/`, `_locales/` を含める
+   （`test/`, `docs/`, `store/`, `tools/`, `doc/`, `.github/` は不要）。
 4. Chrome Web Store Developer Dashboard → New item → ZIP アップロード。
 5. ストア情報（名称・説明・カテゴリ・言語・画像・URL）を入力。
 6. 権限 justification とデータ使用を回答し、審査へ提出。
 7. 審査通過後、Unlisted で動作確認してから Public に切り替え。
 
-ZIP 作成例:
+ZIP 作成:
 
 ```bash
-zip -r muse-notify-1.0.1.zip manifest.json src icons
+npm run package   # → dist/muse-notify-1.0.2.zip（manifest.json + src/ + icons/ + _locales/）
 ```

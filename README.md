@@ -17,6 +17,9 @@ A Chrome extension (Manifest V3) that observes **muse.ai** and adds:
    mute (global or timed), test fire, health, playback attempts, suppression reasons, masked
    diagnostics copy, and a Phase 0 probe. The UI follows the browser language
    (Japanese for `ja*`, English otherwise); notification copy does the same.
+   The extension **name and short description** are localized through `_locales/en` and
+   `_locales/ja`; the Chrome Web Store detailed description is set per language in the
+   developer dashboard.
 
 <p align="center"><img src="docs/images/popup.png" alt="Popup: per-kind settings" width="380"></p>
 
@@ -80,7 +83,7 @@ only (`chrome.storage` and IndexedDB). See [PRIVACY.md](PRIVACY.md).
 ## Testing
 
 ```bash
-npm test                # 162 tests, Node's built-in runner, no dependencies
+npm test                # 163 tests, Node's built-in runner, no dependencies
 npm run test:coverage   # V8 coverage
 node tools/make_fixture_html.js   # regenerate the Chrome smoke fixture
 ```
@@ -102,7 +105,7 @@ src/content/content.js        observation, wake relay, sidebar/visual painting
 src/background/               service worker, state machine driving, notifications, audio
 src/offscreen/                sound-only offscreen document
 src/popup/                    popup UI
-test/                         fake Chrome / fake DOM harness and 162 tests
+test/                         fake Chrome / fake DOM harness and 163 tests
 tools/                        icon generator and fixture generator
 docs/                         design records, probes, manual tests, Web Store notes
 doc/                          the v1 specification (Japanese)

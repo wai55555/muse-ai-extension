@@ -103,7 +103,7 @@
   // Popup UI strings. The popup uses the browser UI language: Japanese for `ja*`,
   // English for everything else.
   Object.assign(dictionaries.ja, {
-    'ui.appTitle': 'Muse Notify (Unofficial)',
+    'ui.appTitle': 'Muse Notify（非公式）',
     'ui.tabsHeading': 'タブ',
     'ui.sessionsHeading': '未読・確定不能',
     'ui.playbackHeading': '直近の再生試行',
